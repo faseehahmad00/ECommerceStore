@@ -1,0 +1,68 @@
+---
+import MainLayout from "@layouts/MainLayout.astro"
+import { listBrands } from "@lib/data/brands"
+import { getRegion, listRegions } from "@lib/data/regions"
+import { listStoreCategories } from "@lib/data/store-categories"
+import type { SiteLocale } from "@lib/router/locale"
+import { buildFaqJsonLd, storeFaqs } from "@lib/seo/faq"
+import { buildPageMeta } from "@lib/seo/page-meta"
+import { localBusinessSchema, organizationSchema, websiteSchema } from "@lib/seo/site-schema"
+import { markPublicRender } from "@lib/server/request-context"
+import { localized, storeDescription, storeName, storeSettings } from "@lib/store-config"
+import { buildRegionsReturnPolicies } from "@lib/util/store-policies"
+import BrandShop from "@modules/home/components/brand-shop"
+import CategoryShop from "@modules/home/components/category-shop"
+import Hero from "@modules/home/components/hero"
+import LatestProducts, { loadFeaturedShelf } from "@modules/home/components/latest-products"
+import StoreBand from "@modules/home/components/store-band"
+import TrustStrip from "@modules/home/components/trust-strip"
+import FaqSection from "@modules/seo/components/faq-section"
+
+markPublicRender(Astro, { maxAge: 300, tags: ["home", "products", "categories"] })
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const { countryCode } = Astro.params
+const { home, seo, business, urdu } = storeSettings()
+
+const [region, regions, categories, brands] = await Promise.all([
+  getRegion(countryCode!).catch(() => undefined),
+  listRegions().catch(() => []),
+  listStoreCategories().catch(() => []),
+  home.show_brands ? listBrands().catch(() => []) : [],
+])
+const shelf = region
+  ? await loadFeaturedShelf(region).catch(() => ({ products: [], fromCollection: false }))
+  : { products: [], fromCollection: false }
+const faqs = storeFaqs(locale)
+
+const tagline = localized(business.tagline, urdu.tagline, locale)
+const title =
+  (locale === "en" && seo.title) || (tagline ? `${storeName()} | ${tagline}` : storeName())
+const meta = buildPageMeta({
+  path: "/",
+  locale,
+  title,
+  description: localized(storeDescription(), urdu.home_text || urdu.tagline, locale),
+})
+meta.title = { default: title, absolute: title }
+meta.openGraph!.title = title
+meta.twitter!.title = title
+
+const jsonLd = [
+  organizationSchema(),
+  localBusinessSchema(buildRegionsReturnPolicies(regions)),
+  websiteSchema(locale),
+  buildFaqJsonLd(faqs),
+]
+---
+
+<MainLayout meta={meta} jsonLd={jsonLd}>
+  <Hero />
+  <TrustStrip />
+  <CategoryShop categories={categories} />
+  {home.show_brands && <BrandShop brands={brands} />}
+  {region && <LatestProducts shelf={shelf} region={region} />}
+  <div class="content-container pb-12">
+    <FaqSection faqs={faqs} />
+  </div>
+  <StoreBand />
+</MainLayout>

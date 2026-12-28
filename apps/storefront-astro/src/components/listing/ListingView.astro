@@ -1,0 +1,252 @@
+---
+import { storeLocale } from "@lib/store-config"
+import { defaultCountry } from "@lib/router/locale"
+import { getTranslator } from "@lib/i18n"
+import { LISTING_SORTS, type ListingResult, type ListingSort } from "@lib/data/listing"
+import { localizedPath, type SiteLocale } from "@lib/router/locale"
+import ListingGrid from "@modules/listing/listing-grid"
+
+type Props = {
+  locale: SiteLocale
+  title: string
+  description?: string | null
+  result: ListingResult
+  currencyCode: string
+  /** Path without country/locale prefix, e.g. "/store". */
+  basePath: string
+  query?: string
+  brand?: string
+  category?: string
+  sort?: ListingSort
+  showSearch?: boolean
+  showBrandFilter?: boolean
+  showCategoryFilter?: boolean
+}
+
+const {
+  locale,
+  title,
+  description,
+  result,
+  currencyCode,
+  basePath,
+  query,
+  brand,
+  category,
+  sort,
+  showSearch = false,
+  showBrandFilter = true,
+  showCategoryFilter = false,
+} = Astro.props
+const { countryCode = defaultCountry() } = Astro.params
+const t = getTranslator(locale)
+const action = localizedPath(basePath, locale, countryCode)
+
+const state: Record<string, string | undefined> = {
+  q: query || undefined,
+  brand: brand || undefined,
+  category: category || undefined,
+  sort: sort && sort !== "relevance" ? sort : undefined,
+}
+const hrefFor = (page: number) => {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(state)) if (value) params.set(key, value)
+  if (page > 1) params.set("page", String(page))
+  const qs = params.toString()
+  return `${action}${qs ? `?${qs}` : ""}`
+}
+
+const { page, totalPages, total } = result
+const from = total === 0 ? 0 : (page - 1) * 24 + 1
+const to = Math.min(total, page * 24)
+
+// Compact page list: 1 … p-1 p p+1 … last
+const pages: (number | "gap")[] = []
+for (let p = 1; p <= totalPages; p++) {
+  if (p === 1 || p === totalPages || Math.abs(p - page) <= 1) pages.push(p)
+  else if (pages[pages.length - 1] !== "gap") pages.push("gap")
+}
+const hasFilters = Boolean(state.q || state.brand || state.category || state.sort)
+const byLabel = (facets: { value: string; count: number }[]) =>
+  facets
+    .map((f) => ({ ...f, label: f.value }))
+    .sort((a, b) => a.label.localeCompare(b.label))
+const brandOptions = byLabel(result.facets.brand)
+const categoryOptions = byLabel(result.facets.category)
+const selectClass =
+  "min-h-11 w-full rounded-md border border-grey-30 bg-white px-3 text-sm text-grey-90 focus:border-brand-600"
+---
+
+<div class="content-container py-6 sm:py-8" data-testid="category-container" data-insights-results={query ? String(total) : undefined}>
+  <slot name="before" />
+  <header class="mb-5 max-w-3xl">
+    <h1 class="text-2xl font-semibold leading-snug text-grey-90 sm:text-3xl" data-testid="store-page-title">
+      {title}
+    </h1>
+    {description && <p class="mt-2 text-sm leading-6 text-grey-60">{description}</p>}
+  </header>
+  <slot name="intro" />
+
+  <form
+    method="get"
+    action={action}
+    class="mb-5 grid grid-cols-2 gap-3 rounded-lg border border-grey-20 bg-grey-5 p-3 sm:flex sm:flex-wrap sm:items-end"
+    role="search"
+    data-listing-filters
+  >
+    {
+      showSearch && (
+        <label class="col-span-2 grid gap-1 text-xs font-semibold text-grey-70 sm:min-w-64 sm:flex-1">
+          {t("list.search")}
+          <input
+            type="search"
+            name="q"
+            value={query ?? ""}
+            placeholder={t("list.searchPlaceholder")}
+            class={selectClass}
+            enterkeyhint="search"
+          />
+        </label>
+      )
+    }
+    {!showSearch && query && <input type="hidden" name="q" value={query} />}
+    {
+      showBrandFilter && brandOptions.length > 0 && (
+        <label class="grid gap-1 text-xs font-semibold text-grey-70 sm:w-56">
+          {t("list.brand")}
+          <select name="brand" class={selectClass} data-autosubmit>
+            <option value="">{t("list.allBrands")}</option>
+            {brandOptions.map((f) => (
+              <option value={f.value} selected={f.value === brand}>
+                {f.label} ({f.count})
+              </option>
+            ))}
+          </select>
+        </label>
+      )
+    }
+    {!showBrandFilter && brand && <input type="hidden" name="brand" value={brand} />}
+    {
+      showCategoryFilter && categoryOptions.length > 0 && (
+        <label class="grid gap-1 text-xs font-semibold text-grey-70 sm:w-56">
+          {t("list.category")}
+          <select name="category" class={selectClass} data-autosubmit>
+            <option value="">{t("list.allCategories")}</option>
+            {categoryOptions.map((f) => (
+              <option value={f.value} selected={f.value === category}>
+                {f.label} ({f.count})
+              </option>
+            ))}
+          </select>
+        </label>
+      )
+    }
+    <label class="grid gap-1 text-xs font-semibold text-grey-70 sm:w-52">
+      {t("list.sort")}
+      <select name="sort" class={selectClass} data-autosubmit>
+        {
+          LISTING_SORTS.map((value) => (
+            <option value={value === "relevance" ? "" : value} selected={(sort ?? "relevance") === value}>
+              {t(`sort.${value}` as "sort.relevance")}
+            </option>
+          ))
+        }
+      </select>
+    </label>
+    <div class="col-span-2 flex items-center gap-3 sm:col-span-1">
+      <button
+        type="submit"
+        class="min-h-11 rounded-md bg-brand-700 px-5 text-sm font-semibold text-white hover:bg-brand-800"
+        data-apply
+      >
+        {showSearch ? t("list.search") : t("list.apply")}
+      </button>
+      {
+        hasFilters && (
+          <a href={action} class="text-sm font-medium text-brand-700 underline">
+            {t("list.clear")}
+          </a>
+        )
+      }
+    </div>
+  </form>
+
+  {
+    result.failed ? (
+      <div class="rounded-lg border border-amber-300 bg-amber-50 p-5 text-sm text-amber-900" role="alert" data-testid="products-error-banner">
+        <p>{t("list.unavailable")}</p>
+        <a href={hrefFor(page)} class="mt-3 inline-flex min-h-11 items-center rounded-md bg-brand-700 px-4 font-semibold text-white">
+          {t("list.retry")}
+        </a>
+      </div>
+    ) : total === 0 ? (
+      <div class="rounded-lg border border-grey-20 p-6 text-sm text-grey-60">
+        <p>{t("list.empty")}</p>
+        {hasFilters && (
+          <a href={action} class="mt-2 inline-block font-medium text-brand-700 underline">
+            {t("list.clear")}
+          </a>
+        )}
+      </div>
+    ) : (
+      <>
+        <p class="mb-4 text-sm text-grey-60" data-testid="products-result-count">
+          {t("list.showing", { from: String(from), to: String(to), total: total.toLocaleString(storeLocale()) })}
+        </p>
+        <ListingGrid hits={result.hits} currencyCode={currencyCode} locale={locale} />
+        {totalPages > 1 && (
+          <nav aria-label={t("list.pagination")} class="mt-10 flex flex-wrap items-center justify-center gap-2" data-testid="product-pagination">
+            {page > 1 && (
+              <a href={hrefFor(page - 1)} class="flex min-h-11 items-center rounded-md border border-grey-20 px-4 text-sm hover:border-brand-600">
+                {t("list.previous")}
+              </a>
+            )}
+            {pages.map((p) =>
+              p === "gap" ? (
+                <span class="px-1 text-grey-40" aria-hidden="true">…</span>
+              ) : p === page ? (
+                <span aria-current="page" class="flex min-h-11 min-w-11 items-center justify-center rounded-md bg-brand-700 px-3 text-sm font-semibold text-white">
+                  {p}
+                </span>
+              ) : (
+                <a href={hrefFor(p)} aria-label={t("list.page", { page: String(p) })} class="hidden min-h-11 min-w-11 items-center justify-center rounded-md border border-grey-20 px-3 text-sm hover:border-brand-600 sm:flex">
+                  {p}
+                </a>
+              )
+            )}
+            {page < totalPages && (
+              <a href={hrefFor(page + 1)} class="flex min-h-11 items-center rounded-md border border-grey-20 px-4 text-sm hover:border-brand-600">
+                {t("list.next")}
+              </a>
+            )}
+          </nav>
+        )}
+      </>
+    )
+  }
+  <slot name="after" />
+</div>
+
+<script>
+  // Submit filter changes straight away; the Apply button stays for no-JS.
+  for (const form of document.querySelectorAll<HTMLFormElement>("[data-listing-filters]")) {
+    const selects = form.querySelectorAll<HTMLSelectElement>("[data-autosubmit]")
+    if (!form.querySelector('input[name="q"][type="search"]')) {
+      form.querySelector<HTMLElement>("[data-apply]")?.classList.add("hidden")
+    }
+    selects.forEach((select) =>
+      select.addEventListener("change", () => {
+        // Drop empty fields so URLs stay clean.
+        for (const el of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[name]")) {
+          el.disabled = !el.value
+        }
+        form.submit()
+      })
+    )
+    form.addEventListener("submit", () => {
+      for (const el of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[name]")) {
+        el.disabled = !el.value
+      }
+    })
+  }
+</script>

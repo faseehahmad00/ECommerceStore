@@ -1,0 +1,78 @@
+---
+import { storeName } from "@lib/store-config"
+import { defaultCountry } from "@lib/router/locale"
+import MainLayout from "@layouts/MainLayout.astro"
+import { retrieveCustomer } from "@lib/data/customer"
+import { listOrders, retrieveOrder } from "@lib/data/orders"
+import { getRegion, listRegions } from "@lib/data/regions"
+import { getTranslator } from "@lib/i18n"
+import type { SiteLocale } from "@lib/router/locale"
+import { buildPageMeta, NOINDEX_NOFOLLOW } from "@lib/seo/page-meta"
+import { markPrivateRender } from "@lib/server/request-context"
+import AccountApp, { type AccountView } from "@modules/account/templates/account-app"
+import type { HttpTypes } from "@medusajs/types"
+
+markPrivateRender(Astro)
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const t = getTranslator(locale)
+const { countryCode = defaultCountry() } = Astro.params
+const segments = (Astro.params.path ?? "").split("/").filter(Boolean)
+const key = segments.join("/")
+
+const ROUTES: Record<string, AccountView> = {
+  "": "overview",
+  login: "login",
+  profile: "profile",
+  addresses: "addresses",
+  orders: "orders",
+  "forgot-password": "forgot-password",
+  "reset-password": "reset-password",
+}
+let view: AccountView | undefined = ROUTES[key]
+const orderId = segments[0] === "orders" && segments[1] === "details" && segments.length === 3 ? segments[2] : undefined
+if (orderId) view = "order"
+if (!view) return Astro.rewrite("/404")
+
+const needsCustomer = !["forgot-password", "reset-password"].includes(view)
+const customer = needsCustomer ? await retrieveCustomer().catch(() => null) : null
+if (customer && view === "login") {
+  return Astro.redirect(Astro.url.pathname.replace(/\/login$/, ""), 303)
+}
+
+let orders: HttpTypes.StoreOrder[] | null = null
+let order: HttpTypes.StoreOrder | null = null
+let region: HttpTypes.StoreRegion | null = null
+let regions: HttpTypes.StoreRegion[] | null = null
+if (customer) {
+  if (view === "overview" || view === "orders") orders = (await listOrders().catch(() => null)) ?? []
+  if (view === "addresses") region = (await getRegion(countryCode).catch(() => null)) ?? null
+  if (view === "profile") regions = await listRegions().catch(() => [])
+  if (view === "order" && orderId) {
+    order = await retrieveOrder(orderId).catch(() => null)
+    if (!order) return Astro.rewrite("/404")
+  }
+}
+
+const titles: Record<AccountView, string> = {
+  overview: t("shell.account"),
+  login: t("meta.signIn"),
+  profile: t("account.nav.profile"),
+  addresses: t("account.nav.addresses"),
+  orders: t("account.nav.orders"),
+  order: order ? t("meta.order", { id: order.display_id ?? "" }) : t("meta.orderShort"),
+  "forgot-password": t("forgot.title"),
+  "reset-password": t("meta.resetPassword"),
+  verify: t("meta.verifyEmail"),
+}
+const meta = buildPageMeta({
+  path: `/account${key ? `/${key}` : ""}`,
+  locale,
+  title: customer || !needsCustomer ? titles[view] : titles.login,
+  description: t("meta.accountDescription", { store: storeName() }),
+  robots: NOINDEX_NOFOLLOW,
+})
+---
+
+<MainLayout meta={meta}>
+  <AccountApp client:load view={view} customer={customer} orders={orders} order={order} region={region} regions={regions} />
+</MainLayout>

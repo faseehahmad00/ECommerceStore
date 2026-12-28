@@ -1,0 +1,49 @@
+---
+import MainLayout from "@layouts/MainLayout.astro"
+import PolicyLayout from "@components/PolicyLayout.astro"
+import { getTranslator, type MessageKey } from "@lib/i18n"
+import type { SiteLocale } from "@lib/router/locale"
+import { buildPageMeta, clampText, NOINDEX_FOLLOW } from "@lib/seo/page-meta"
+import { breadcrumbSchema } from "@lib/seo/site-schema"
+import { storeName, storeSettings } from "@lib/store-config"
+import { PolicyMarkdown } from "@modules/policies/components/policy-markdown"
+
+/** Shipping, returns, terms and privacy: texts from Store Front Assets -> Pages. */
+interface Props {
+  page: "shipping" | "returns" | "terms" | "privacy"
+}
+
+const TITLES: Record<Props["page"], MessageKey> = {
+  shipping: "page.shippingInfo",
+  returns: "page.returnPolicy",
+  terms: "page.termsOfUse",
+  privacy: "page.privacyPolicy",
+}
+
+const { page } = Astro.props
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const t = getTranslator(locale)
+const { pages, urdu } = storeSettings()
+const main = pages[`${page}_md`]
+const translated = urdu[`${page}_md`]
+const source = (locale === "ur" && translated) || main || t("page.notWritten")
+const path = `/${page}`
+const title = t(TITLES[page])
+const meta = buildPageMeta({
+  path,
+  locale,
+  title,
+  description: clampText(`${title} — ${storeName()}. ${source.replace(/[#*_`>[\]]/g, "")}`, 158),
+  indexableLocales: translated ? ["en", "ur"] : ["en"],
+  robots: main ? undefined : NOINDEX_FOLLOW,
+})
+const jsonLd = [
+  breadcrumbSchema([{ name: t("shell.home"), path: "/" }, { name: title, path }], locale),
+]
+---
+
+<MainLayout meta={meta} jsonLd={jsonLd}>
+  <PolicyLayout locale={locale} title={title} path={path} englishOnly={Boolean(main) && !translated}>
+    <PolicyMarkdown source={source} />
+  </PolicyLayout>
+</MainLayout>

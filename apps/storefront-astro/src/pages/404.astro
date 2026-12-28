@@ -1,0 +1,18 @@
+---
+import MainLayout from "@layouts/MainLayout.astro"
+import NotFoundContent from "@components/NotFoundContent.astro"
+import { getTranslator } from "@lib/i18n"
+import { NOINDEX_NOFOLLOW } from "@lib/seo/page-meta"
+import type { SiteLocale } from "@lib/router/locale"
+
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const t = getTranslator(locale)
+Astro.response.status = 404
+// Short public cache so a burst of bad links does not hit the server each time,
+// without ever caching a 404 for a page that later exists.
+Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60")
+---
+
+<MainLayout meta={{ title: t("notFound.title"), robots: NOINDEX_NOFOLLOW }}>
+  <NotFoundContent locale={locale} />
+</MainLayout>

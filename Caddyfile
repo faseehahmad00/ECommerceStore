@@ -1,0 +1,16 @@
+# Used by the "https" profile. The backend counts sign-in attempts per visitor
+# from CF-Connecting-IP, so it is always overwritten with the real address.
+
+{$STOREFRONT_URL} {
+	encode zstd gzip
+	reverse_proxy storefront:8000 {
+		header_up CF-Connecting-IP {remote_host}
+	}
+}
+
+{$BACKEND_URL} {
+	encode zstd gzip
+	reverse_proxy backend:9000 {
+		header_up CF-Connecting-IP {remote_host}
+	}
+}

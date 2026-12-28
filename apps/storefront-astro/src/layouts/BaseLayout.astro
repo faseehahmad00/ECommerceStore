@@ -1,0 +1,69 @@
+---
+import "@fontsource-variable/source-sans-3/wght.css"
+import "../styles/globals.css"
+import sourceSansLatin from "@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2?url"
+import { browserStoreConfig, readablePrimary, STORE_CONFIG_KEY, storeFavicon, storeIcon, storeSettings, themeCss, urduEnabled } from "@lib/store-config"
+import mehrFont from "../assets/fonts/mehr-nastaliq-web.woff2?url"
+
+import SeoHead from "@components/SeoHead.astro"
+import type { Metadata } from "@lib/seo/metadata"
+import { isRtl, LOCALE_BCP47, type SiteLocale } from "@lib/router/locale"
+import { toJsonLd } from "@lib/util/product-structured-data"
+
+interface Props {
+  meta: Metadata
+  locale?: SiteLocale
+  jsonLd?: unknown[] | unknown
+  bodyClass?: string
+  /** Load the analytics island (off for error pages). */
+  insights?: boolean
+}
+
+const {
+  meta,
+  locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en",
+  jsonLd,
+  bodyClass = "",
+  insights = true,
+} = Astro.props
+const lang = LOCALE_BCP47[locale]
+const dir = isRtl(locale) ? "rtl" : "ltr"
+// Urdu text uses Mehr Nastaliq Web (CC BY-SA 4.0, credit in
+// src/assets/fonts/MEHR-LICENSE.txt) because its line height is much shorter
+// than the Nastaliq font used before, so Urdu lines fit the layout. The
+// unicode-range means the font is only downloaded when Urdu text is shown.
+// size-adjust 125% is there because Mehr's glyphs are small for their em size.
+const urduFace = `@font-face{font-family:"Mehr Nastaliq Web";font-style:normal;font-weight:400;font-display:swap;src:url("${mehrFont}") format("woff2");size-adjust:125%;unicode-range:U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFF,U+200C-200F}`
+const ld = (Array.isArray(jsonLd) ? jsonLd : [jsonLd]).filter(Boolean)
+// Read by lib/store-config in the browser. "<" is escaped so that no text from
+// the admin can end the script element.
+const configScript = `window.${STORE_CONFIG_KEY}=${JSON.stringify(browserStoreConfig()).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")}`
+---
+
+<!doctype html>
+<html lang={lang} dir={dir} data-mode="light" class="bg-white">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light only" />
+    <meta name="theme-color" content={readablePrimary(storeSettings().theme.primary)} />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="preload" href={sourceSansLatin} as="font" type="font/woff2" crossorigin />
+    <style is:inline set:html={themeCss()} />
+    <script is:inline set:html={configScript} />
+    {urduEnabled() && <style is:inline set:html={urduFace} />}
+    <SeoHead meta={meta} />
+    <link rel="icon" href={storeFavicon()} />
+    <link rel="apple-touch-icon" href={storeIcon()} />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="ucp" href="/.well-known/ucp" />
+    <slot name="head" />
+    {ld.length > 0 && <script type="application/ld+json" set:html={toJsonLd(ld.length === 1 ? ld[0] : ld)} />}
+  </head>
+  <body class:list={["min-h-screen bg-white font-sans text-grey-90 antialiased", bodyClass]} data-insights={insights ? undefined : "off"}>
+    <slot />
+    <script>
+      import "@lib/insights/page-tracker"
+    </script>
+  </body>
+</html>

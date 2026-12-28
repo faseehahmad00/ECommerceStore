@@ -1,0 +1,156 @@
+# The whole store: docker compose up -d --build
+# Only the database and Redis, for development: docker compose up -d postgres redis
+# Settings come from .env (see .env.template). Ports open on this machine only;
+# the "https" and "tunnel" profiles make the store public.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-secrets: &secrets
+  ORDER_CONFIRM_SECRET: ${ORDER_CONFIRM_SECRET:?Run ./setup.sh first}
+  REVALIDATE_SECRET: ${REVALIDATE_SECRET:?Run ./setup.sh first}
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: store
+      POSTGRES_USER: store
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run ./setup.sh first}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U store -d store"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+    volumes:
+      - redis:/data
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      target: backend
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-9000}:9000"
+    environment:
+      <<: *secrets
+      # Medusa turns SSL on for every host except localhost; this Postgres has none.
+      DATABASE_URL: postgres://store:${POSTGRES_PASSWORD}@postgres:5432/store?sslmode=disable
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?Run ./setup.sh first}
+      COOKIE_SECRET: ${COOKIE_SECRET:?Run ./setup.sh first}
+      STOREFRONT_URL: ${STOREFRONT_URL:-http://localhost:8000}
+      BACKEND_URL: ${BACKEND_URL:-http://localhost:9000}
+      STOREFRONT_REVALIDATE_URL: http://storefront:8000/api/revalidate
+      STORE_NAME: ${STORE_NAME:-My Store}
+      STORE_EMAIL: ${STORE_EMAIL:-}
+      STORE_TIMEZONE: ${STORE_TIMEZONE:-UTC}
+      STORE_COUNTRY: ${STORE_COUNTRY:-us}
+      STORE_CURRENCY: ${STORE_CURRENCY:-usd}
+      STORE_EXTRA_CURRENCIES: ${STORE_EXTRA_CURRENCIES:-}
+      STORE_SAMPLE_PRODUCTS: ${STORE_SAMPLE_PRODUCTS:-true}
+    volumes:
+      # Images uploaded in the admin.
+      - ./apps/backend/static:/app/apps/backend/static
+    logging: *logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9000/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 180s
+
+  storefront:
+    build:
+      context: .
+      target: storefront
+      args:
+        PUBLIC_BASE_URL: ${STOREFRONT_URL:-http://localhost:8000}
+        PUBLIC_GOOGLE_SITE_VERIFICATION: ${PUBLIC_GOOGLE_SITE_VERIFICATION:-}
+        PUBLIC_BING_SITE_VERIFICATION: ${PUBLIC_BING_SITE_VERIFICATION:-}
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${STOREFRONT_PORT:-8000}:8000"
+    environment:
+      <<: *secrets
+      BACKEND_URL: ${BACKEND_URL:-http://localhost:9000}
+      MEDUSA_BACKEND_INTERNAL_URL: http://backend:9000
+      IMAGE_HOSTS: ${IMAGE_HOSTS:-}
+      INDEXNOW_KEY: ${INDEXNOW_KEY:-}
+      CLOUDFLARE_ZONE_ID: ${CLOUDFLARE_ZONE_ID:-}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+    volumes:
+      # Resized product images.
+      - images:/app/apps/storefront-astro/.cache/img
+    logging: *logging
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8000/robots.txt').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 15s
+      retries: 10
+      start_period: 40s
+
+  # Public server with a domain: gets and renews the certificates by itself.
+  caddy:
+    profiles: ["https"]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      STOREFRONT_URL: ${STOREFRONT_URL}
+      BACKEND_URL: ${BACKEND_URL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    logging: *logging
+
+  # Machine without a public address, such as a computer at home.
+  tunnel:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:2025.10.0
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    logging: *logging
+
+volumes:
+  postgres:
+  redis:
+  images:
+  caddy:

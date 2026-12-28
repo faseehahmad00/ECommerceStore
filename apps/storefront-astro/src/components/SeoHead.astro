@@ -1,0 +1,62 @@
+---
+import type { Metadata, OgImage } from "@lib/seo/metadata"
+import { resolveTitle, robotsContent } from "@lib/seo/metadata"
+import { storeName } from "@lib/store-config"
+import { getBaseURL } from "@lib/util/env"
+
+interface Props {
+  meta: Metadata
+}
+
+const { meta } = Astro.props
+const origin = getBaseURL()
+const abs = (url: string) => (/^https?:\/\//.test(url) ? url : `${origin}${url.startsWith("/") ? "" : "/"}${url}`)
+
+const title = resolveTitle(meta.title, storeName())
+const og = meta.openGraph
+const ogImages: Exclude<OgImage, string>[] = (og?.images ?? []).map((img) =>
+  typeof img === "string" ? { url: img } : img
+)
+const languages = meta.alternates?.languages ?? {}
+const googleVerification =
+  meta.verification?.google ?? import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION
+const bingVerification = import.meta.env.PUBLIC_BING_SITE_VERIFICATION
+---
+
+<title>{title}</title>
+{meta.description && <meta name="description" content={meta.description} />}
+<meta name="robots" content={robotsContent(meta.robots)} />
+{meta.alternates?.canonical && <link rel="canonical" href={abs(meta.alternates.canonical)} />}
+{Object.entries(languages).map(([lang, href]) => (
+  <link rel="alternate" hreflang={lang} href={abs(href)} />
+))}
+
+<meta property="og:site_name" content={og?.siteName ?? storeName()} />
+<meta property="og:type" content={og?.type ?? "website"} />
+<meta property="og:title" content={og?.title ?? title} />
+{(og?.description ?? meta.description) && (
+  <meta property="og:description" content={og?.description ?? meta.description} />
+)}
+{og?.url && <meta property="og:url" content={abs(og.url)} />}
+{og?.locale && <meta property="og:locale" content={og.locale} />}
+{og?.alternateLocale?.map((l) => <meta property="og:locale:alternate" content={l} />)}
+{ogImages.map((img) => (
+  <>
+    <meta property="og:image" content={abs(img.url)} />
+    {img.width && <meta property="og:image:width" content={String(img.width)} />}
+    {img.height && <meta property="og:image:height" content={String(img.height)} />}
+    {img.alt && <meta property="og:image:alt" content={img.alt} />}
+    {img.type && <meta property="og:image:type" content={img.type} />}
+  </>
+))}
+
+<meta name="twitter:card" content={meta.twitter?.card ?? "summary_large_image"} />
+<meta name="twitter:title" content={meta.twitter?.title ?? og?.title ?? title} />
+{(meta.twitter?.description ?? meta.description) && (
+  <meta name="twitter:description" content={meta.twitter?.description ?? meta.description} />
+)}
+{(meta.twitter?.images ?? []).slice(0, 1).map((src) => <meta name="twitter:image" content={abs(src)} />)}
+
+{googleVerification && <meta name="google-site-verification" content={googleVerification} />}
+{bingVerification && <meta name="msvalidate.01" content={bingVerification} />}
+{Object.entries(meta.other ?? {}).map(([name, content]) => <meta property={name} content={content} />)}

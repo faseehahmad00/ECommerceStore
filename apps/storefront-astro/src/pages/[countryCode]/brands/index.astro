@@ -1,0 +1,70 @@
+---
+import { storeLocale, storeName } from "@lib/store-config"
+import { defaultCountry } from "@lib/router/locale"
+import Breadcrumbs from "@components/Breadcrumbs.astro"
+import UnavailableNotice from "@components/UnavailableNotice.astro"
+import MainLayout from "@layouts/MainLayout.astro"
+import { listBrandsOrThrow, type StoreBrand } from "@lib/data/brands"
+import { getTranslator } from "@lib/i18n"
+import { localizedPath, type SiteLocale } from "@lib/router/locale"
+import { brandHref } from "@lib/seo/brand"
+import { buildPageMeta } from "@lib/seo/page-meta"
+import { breadcrumbSchema, itemListSchema } from "@lib/seo/site-schema"
+import { markPublicRender, markUnavailable } from "@lib/server/request-context"
+
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const t = getTranslator(locale)
+const { countryCode = defaultCountry() } = Astro.params
+
+let brands: StoreBrand[] = []
+let unavailable = false
+try {
+  brands = await listBrandsOrThrow()
+} catch {
+  unavailable = true
+}
+if (unavailable) markUnavailable(Astro)
+else markPublicRender(Astro, { maxAge: 3600, tags: ["products", "brands"] })
+
+const title = t("shell.brands")
+const description =
+  locale === "ur"
+    ? `${storeName()} پر دستیاب تمام برانڈز۔`
+    : `All brands available at ${storeName()}.`
+const meta = buildPageMeta({ path: "/brands", locale, title, description })
+const crumbs = [
+  { name: t("shell.home"), path: "/" },
+  { name: t("shell.brands"), path: "/brands" },
+]
+const jsonLd = [
+  breadcrumbSchema(crumbs, locale),
+  itemListSchema(title, brands.map((c) => ({ name: c.name, path: brandHref(c.name) })), locale),
+]
+---
+
+<MainLayout meta={meta} jsonLd={unavailable ? [] : jsonLd}>
+  {
+    unavailable ? (
+      <UnavailableNotice locale={locale} />
+    ) : (
+      <div class="content-container py-6 sm:py-10">
+        <Breadcrumbs crumbs={crumbs} locale={locale} />
+        <h1 class="mt-4 text-2xl font-semibold text-grey-90 sm:text-3xl">{title}</h1>
+        <p class="mt-2 max-w-2xl text-sm leading-6 text-grey-60">{description}</p>
+        <ul class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {brands.map((brand) => (
+            <li>
+              <a
+                href={localizedPath(brandHref(brand.name), locale, countryCode)}
+                class="flex min-h-12 items-center justify-between gap-3 rounded-lg border border-grey-20 bg-white px-4 py-3 text-grey-90 hover:border-brand-600 hover:text-brand-700"
+              >
+                <span class="font-medium" dir="auto">{brand.name}</span>
+                <span class="shrink-0 text-sm text-grey-50">{brand.count.toLocaleString(storeLocale())}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
+  }
+</MainLayout>

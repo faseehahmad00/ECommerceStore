@@ -1,0 +1,39 @@
+---
+import { getTranslator } from "@lib/i18n"
+import { defaultCountry, localizedPath, type SiteLocale } from "@lib/router/locale"
+import type { Crumb } from "@lib/seo/site-schema"
+
+type Props = { crumbs: Crumb[]; locale: SiteLocale }
+const { crumbs, locale } = Astro.props
+const { countryCode = defaultCountry() } = Astro.params
+const t = getTranslator(locale)
+const last = crumbs.length - 1
+---
+
+<nav aria-label={t("crumbs.label")} class="text-sm text-grey-60" data-testid="breadcrumbs">
+  <ol class="flex flex-wrap items-center gap-x-1 gap-y-1">
+    {
+      crumbs.map((crumb, index) => (
+        <li class="flex min-w-0 items-center gap-x-1">
+          {index > 0 && (
+            <span aria-hidden="true" class="text-grey-40">
+              /
+            </span>
+          )}
+          {index === last ? (
+            <span aria-current="page" class="truncate font-medium text-grey-90">
+              {crumb.name}
+            </span>
+          ) : (
+            <a
+              href={localizedPath(crumb.path, locale, countryCode)}
+              class="tap-target hover:text-brand-600"
+            >
+              {crumb.name}
+            </a>
+          )}
+        </li>
+      ))
+    }
+  </ol>
+</nav>

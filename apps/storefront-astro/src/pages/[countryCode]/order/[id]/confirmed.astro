@@ -1,0 +1,87 @@
+---
+import { defaultCountry } from "@lib/router/locale"
+import MainLayout from "@layouts/MainLayout.astro"
+import { retrieveCustomer } from "@lib/data/customer"
+import { retrieveOrder } from "@lib/data/orders"
+import { getTranslator } from "@lib/i18n"
+import { localizedPath, type SiteLocale } from "@lib/router/locale"
+import { buildPageMeta, NOINDEX_NOFOLLOW } from "@lib/seo/page-meta"
+import { markPrivateRender } from "@lib/server/request-context"
+import {
+  canStripOrderConfirmQueryToken,
+  remainingSearchParamsWithoutToken,
+  uniqueOrderConfirmTokens,
+} from "@lib/util/order-confirm-access"
+import { verifyOrderConfirmToken } from "@lib/util/order-confirm-token"
+import OrderCompletedApp from "@modules/order/templates/order-completed-app"
+import type { HttpTypes } from "@medusajs/types"
+
+markPrivateRender(Astro)
+Astro.response.headers.set("Referrer-Policy", "no-referrer")
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const { countryCode = defaultCountry(), id = "" } = Astro.params
+const searchParams = Object.fromEntries(Astro.url.searchParams.entries())
+const tokenFromQuery = Astro.url.searchParams.get("token") ?? undefined
+const tokenFromCookie = Astro.cookies.get(`_medusa_order_token_${id}`)?.value
+const tokenCandidates = uniqueOrderConfirmTokens(tokenFromQuery, tokenFromCookie)
+const customer = await retrieveCustomer({ cache: "no-store" }).catch(() => null)
+
+let order: HttpTypes.StoreOrder | null = null
+let token: string | null = null
+let unauthorizedAttempts = 0
+const localTokenInvalid = Boolean(tokenFromQuery?.trim()) && !verifyOrderConfirmToken(id, tokenFromQuery!)
+
+for (const candidate of tokenCandidates) {
+  try {
+    order = await retrieveOrder(id, { token: candidate })
+    if (order) {
+      token = candidate
+      break
+    }
+  } catch (err) {
+    const message = (err instanceof Error ? err.message : String(err)).toLowerCase()
+    if (message.includes("unauthorized") || message.includes("401") || message.includes("not allowed")) {
+      unauthorizedAttempts += 1
+    }
+    order = null
+  }
+}
+
+let isOwner = false
+if (order) {
+  const placedHere = Astro.cookies.get(`_medusa_order_${order.id}`)?.value === "1"
+  const ownerByCustomerId = Boolean(customer?.id && order.customer_id && customer.id === order.customer_id)
+  const ownerByEmail = Boolean(customer?.email && order.email && customer.email.toLowerCase() === order.email.toLowerCase())
+  isOwner = Boolean(token) || placedHere || ownerByCustomerId || ownerByEmail
+  if (canStripOrderConfirmQueryToken({ tokenFromQuery, winningToken: token, tokenFromCookie, ownerByCustomerId })) {
+    const rest = remainingSearchParamsWithoutToken(searchParams)
+    return Astro.redirect(localizedPath(`/order/${id}/confirmed`, locale, countryCode) + rest, 303)
+  }
+}
+const isOnboarding = Astro.cookies.get("_medusa_onboarding")?.value === "true"
+const hadToken = Boolean(tokenFromCookie || tokenFromQuery)
+const t = getTranslator(locale)
+const meta = buildPageMeta({ path: `/order/${id}/confirmed`, locale, title: t("confirmed.metaTitle"), description: t("confirmed.metaDescription"), robots: NOINDEX_NOFOLLOW })
+---
+
+<MainLayout meta={meta}>
+  {
+    order ? (
+      <OrderCompletedApp client:load order={order} revealPersonal={isOwner} isOnboarding={isOnboarding} />
+    ) : (
+      <div class="content-container flex min-h-[50vh] flex-col items-start justify-center gap-4 py-16" data-testid="order-load-failed">
+        <h1 class="text-2xl font-semibold text-grey-90">{t("confirmed.loadFailed")}</h1>
+        <p class="max-w-lg text-grey-60">
+          {localTokenInvalid || (hadToken && unauthorizedAttempts > 0)
+            ? t("confirmed.linkInvalid")
+            : hadToken
+              ? t("confirmed.linkExpired")
+              : t("confirmed.signInToView")}
+        </p>
+        <a href={localizedPath("/account/orders", locale, countryCode)} class="inline-flex min-h-11 items-center rounded-md bg-brand-700 px-4 text-sm font-semibold text-white">
+          {t("confirmed.viewOrders")}
+        </a>
+      </div>
+    )
+  }
+</MainLayout>

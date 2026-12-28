@@ -1,0 +1,32 @@
+---
+import Breadcrumbs from "@components/Breadcrumbs.astro"
+import { getTranslator } from "@lib/i18n"
+import type { SiteLocale } from "@lib/router/locale"
+
+type Props = { locale: SiteLocale; title: string; path: string; englishOnly?: boolean }
+const { locale, title, path, englishOnly = false } = Astro.props
+const t = getTranslator(locale)
+const crumbs = [
+  { name: t("shell.home"), path: "/" },
+  { name: title, path },
+]
+---
+
+<div class="content-container max-w-3xl py-6 sm:py-10" data-testid="policy-page">
+  <Breadcrumbs crumbs={crumbs} locale={locale} />
+  <h1 class="mb-6 mt-4 text-2xl font-semibold text-grey-90 sm:mb-8 sm:text-3xl">{title}</h1>
+  {
+    englishOnly && locale === "ur" && (
+      <p class="mb-6 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+        اس صفحے کا اردو ترجمہ ابھی تیار ہو رہا ہے۔ نیچے انگریزی متن دیا گیا ہے۔
+      </p>
+    )
+  }
+  <div
+    class="flex flex-col gap-6 text-sm leading-7 text-grey-70 sm:text-base"
+    lang={englishOnly && locale === "ur" ? "en" : undefined}
+    dir={englishOnly && locale === "ur" ? "ltr" : undefined}
+  >
+    <slot />
+  </div>
+</div>

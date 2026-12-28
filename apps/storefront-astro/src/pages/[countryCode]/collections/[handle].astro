@@ -1,0 +1,107 @@
+---
+import { storeName } from "@lib/store-config"
+import { defaultCountry } from "@lib/router/locale"
+import Breadcrumbs from "@components/Breadcrumbs.astro"
+import UnavailableNotice from "@components/UnavailableNotice.astro"
+import MainLayout from "@layouts/MainLayout.astro"
+import { getCollectionByHandle } from "@lib/data/collections"
+import { listProducts } from "@lib/data/products"
+import { getRegion } from "@lib/data/regions"
+import { getTranslator } from "@lib/i18n"
+import { localizedPath, type SiteLocale } from "@lib/router/locale"
+import { buildPageMeta, NOINDEX_FOLLOW } from "@lib/seo/page-meta"
+import { breadcrumbSchema, itemListSchema } from "@lib/seo/site-schema"
+import { parsePage } from "@lib/data/listing"
+import { markPublicRender, markUnavailable } from "@lib/server/request-context"
+import { isTransientBackendError } from "@lib/util/backend-availability"
+import ProductPreview from "@modules/products/components/product-preview"
+import type { HttpTypes } from "@medusajs/types"
+
+const PAGE_SIZE = 24
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const t = getTranslator(locale)
+const { countryCode = defaultCountry(), handle = "" } = Astro.params
+const page = parsePage(Astro.url.searchParams.get("page"))
+
+let collection: HttpTypes.StoreCollection | null = null
+let unavailable = false
+try {
+  collection = await getCollectionByHandle(handle)
+} catch (error) {
+  unavailable = isTransientBackendError(error)
+}
+if (!unavailable && !collection) return Astro.rewrite("/404")
+
+const region = collection ? await getRegion(countryCode).catch(() => undefined) : undefined
+const listed =
+  collection && region
+    ? await listProducts({
+        countryCode,
+        pageParam: page,
+        queryParams: { collection_id: [collection.id], limit: PAGE_SIZE },
+      }).catch(() => ({ unavailable: true, response: { products: [], count: 0 }, nextPage: null }))
+    : undefined
+if (!collection || !region || !listed || listed.unavailable) {
+  unavailable = true
+  markUnavailable(Astro)
+} else {
+  markPublicRender(Astro, { maxAge: 1800, tags: ["products", "collections", `collection-${collection.id}`] })
+}
+const products = listed?.response.products ?? []
+const total = listed?.response.count ?? 0
+const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+if (!unavailable && page > totalPages) return Astro.rewrite("/404")
+
+const path = `/collections/${handle}`
+const title = collection?.title ?? t("error.unavailableTitle")
+const description = `${title} — ${storeName()}`
+const meta = unavailable
+  ? buildPageMeta({ path, locale, title, description, robots: NOINDEX_FOLLOW })
+  : buildPageMeta({
+      path,
+      locale,
+      title: page > 1 ? `${title} — ${t("list.page", { page: String(page) })}` : title,
+      description,
+      canonicalPath: page > 1 ? `${path}?page=${page}` : undefined,
+    })
+const crumbs = [
+  { name: t("shell.home"), path: "/" },
+  { name: t("list.allProducts"), path: "/store" },
+  { name: title, path },
+]
+const jsonLd = unavailable
+  ? []
+  : [
+      breadcrumbSchema(crumbs, locale),
+      itemListSchema(title, products.map((p) => ({ name: p.title, path: `/products/${p.handle}` })), locale),
+    ]
+const pageHref = (p: number) => localizedPath(p > 1 ? `${path}?page=${p}` : path, locale, countryCode)
+---
+
+<MainLayout meta={meta} jsonLd={jsonLd}>
+  {
+    unavailable || !region ? (
+      <UnavailableNotice locale={locale} />
+    ) : (
+      <div class="content-container py-6 sm:py-8">
+        <Breadcrumbs crumbs={crumbs} locale={locale} />
+        <h1 class="mt-4 text-2xl font-semibold text-grey-90 sm:text-3xl">{title}</h1>
+        <p class="mt-2 max-w-3xl text-sm leading-6 text-grey-60">{description}</p>
+        <ul class="mt-6 grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-x-5 xl:grid-cols-4" data-testid="products-list">
+          {products.map((product, index) => (
+            <li class="min-w-0">
+              <ProductPreview product={product} region={region} priority={index < 2} />
+            </li>
+          ))}
+        </ul>
+        {totalPages > 1 && (
+          <nav aria-label={t("list.pagination")} class="mt-10 flex justify-center gap-3">
+            {page > 1 && <a href={pageHref(page - 1)} class="flex min-h-11 items-center rounded-md border border-grey-20 px-4 text-sm">{t("list.previous")}</a>}
+            <span class="flex min-h-11 items-center px-2 text-sm text-grey-60">{page} / {totalPages}</span>
+            {page < totalPages && <a href={pageHref(page + 1)} class="flex min-h-11 items-center rounded-md border border-grey-20 px-4 text-sm">{t("list.next")}</a>}
+          </nav>
+        )}
+      </div>
+    )
+  }
+</MainLayout>

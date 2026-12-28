@@ -1,0 +1,49 @@
+---
+import { getTranslator } from "@lib/i18n"
+import { localizedPath, type SiteLocale } from "@lib/router/locale"
+
+interface Props {
+  locale: SiteLocale
+}
+
+const { locale } = Astro.props
+const t = getTranslator(locale)
+const href = (path: string) => localizedPath(path, locale)
+const popular = [
+  { href: "/store", label: t("shell.allProducts") },
+  { href: "/brands", label: t("footer.brands") },
+  { href: "/contact", label: t("shell.contact") },
+]
+---
+
+<section class="content-container flex flex-col items-center gap-6 py-16 text-center sm:py-24" data-testid="not-found">
+  <p class="text-sm font-semibold uppercase tracking-[0.18em] text-brand-600" dir="ltr">404</p>
+  <h1 class="text-2xl font-semibold text-grey-90 sm:text-3xl">{t("notFound.title")}</h1>
+  <p class="max-w-md text-base leading-7 text-grey-60">{t("notFound.body")}</p>
+  <form action={href("/search")} method="get" role="search" class="flex w-full max-w-md gap-2">
+    <label for="nf-search" class="sr-only">{t("shell.search")}</label>
+    <input
+      id="nf-search"
+      type="search"
+      name="q"
+      placeholder={t("shell.searchPlaceholder")}
+      class="min-h-11 flex-1 rounded-md border border-grey-30 bg-white px-3 text-base text-grey-90 placeholder:text-grey-40 focus:border-brand-600 focus:outline-none"
+    />
+    <button type="submit" class="min-h-11 rounded-md bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700">
+      {t("shell.searchButton")}
+    </button>
+  </form>
+  <a href={href("/")} class="contrast-btn-outline inline-flex min-h-11 items-center">{t("notFound.home")}</a>
+  <nav aria-label={t("notFound.popular")} class="mt-4 w-full max-w-xl">
+    <h2 class="mb-3 text-sm font-semibold text-grey-70">{t("notFound.popular")}</h2>
+    <ul class="flex flex-wrap justify-center gap-2">
+      {popular.map((item) => (
+        <li>
+          <a href={href(item.href)} class="inline-flex min-h-10 items-center rounded-full border border-grey-20 bg-white px-4 text-sm text-grey-80 hover:border-brand-300 hover:bg-brand-50">
+            {item.label}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </nav>
+</section>

@@ -1,0 +1,39 @@
+---
+import BaseLayout from "./BaseLayout.astro"
+import { getTranslator } from "@lib/i18n"
+import { defaultCountry, localizedPath, type SiteLocale } from "@lib/router/locale"
+import { bankTransferDiscountPercent, bankTransferEnabled } from "@lib/util/bank-transfer"
+import type { Metadata } from "@lib/seo/metadata"
+import BankPromoBanner from "@modules/layout/components/bank-promo-banner"
+import StoreLogo from "@modules/layout/components/store-logo"
+
+interface Props {
+  meta: Metadata
+}
+const { meta } = Astro.props
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const { countryCode = defaultCountry() } = Astro.params
+const t = getTranslator(locale)
+const promo = bankTransferEnabled() && bankTransferDiscountPercent() > 0
+---
+
+<BaseLayout meta={meta} locale={locale} bodyClass="bg-grey-5">
+  <header class="h-14 border-b border-grey-20 bg-white lg:h-16">
+    <nav class="content-container flex h-full items-center justify-between">
+      <a
+        href={localizedPath("/cart", locale, countryCode)}
+        class="flex min-h-11 flex-1 basis-0 items-center gap-x-2 text-sm font-medium text-grey-70 hover:text-brand-600"
+        data-testid="back-to-cart-link"
+      >
+        <span aria-hidden="true" class="rtl-flip">←</span>
+        {t("shell.cart")}
+      </a>
+      <StoreLogo variant="header" className="h-8 max-w-[12rem] sm:h-9 sm:max-w-[14rem]" />
+      <div class="flex-1 basis-0"></div>
+    </nav>
+  </header>
+  {promo && <BankPromoBanner client:idle />}
+  <main id="main" class="relative" data-testid="checkout-container">
+    <slot />
+  </main>
+</BaseLayout>

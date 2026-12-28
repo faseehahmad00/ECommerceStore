@@ -1,0 +1,145 @@
+---
+import { defaultCountry } from "@lib/router/locale"
+import { storeConfig, storeName } from "@lib/store-config"
+import { displayTitle } from "@lib/util/translation-status"
+import Breadcrumbs from "@components/Breadcrumbs.astro"
+import ListingView from "@components/listing/ListingView.astro"
+import UnavailableNotice from "@components/UnavailableNotice.astro"
+import MainLayout from "@layouts/MainLayout.astro"
+import { getCategoryByHandle } from "@lib/data/categories"
+import { searchListing } from "@lib/data/listing"
+import { displayCategoryName } from "@lib/util/localized-names"
+import { getRegion } from "@lib/data/regions"
+import { getTranslator } from "@lib/i18n"
+import { localizedPath, type SiteLocale } from "@lib/router/locale"
+import { buildListingMeta } from "@lib/seo/listing-meta"
+import { buildPageMeta, clampText, NOINDEX_FOLLOW } from "@lib/seo/page-meta"
+import { breadcrumbSchema, itemListSchema, type Crumb } from "@lib/seo/site-schema"
+import { readListingQuery } from "@lib/server/listing-query"
+import { markPublicRender, markUnavailable } from "@lib/server/request-context"
+import { isTransientBackendError } from "@lib/util/backend-availability"
+import type { HttpTypes } from "@medusajs/types"
+
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const t = getTranslator(locale)
+const { countryCode = defaultCountry() } = Astro.params
+const segments = (Astro.params.category ?? "").split("/").filter(Boolean)
+const q = readListingQuery(Astro.url)
+
+let category: HttpTypes.StoreProductCategory | undefined
+let unavailable = false
+try {
+  category = await getCategoryByHandle(segments)
+} catch (error) {
+  if (isTransientBackendError(error)) unavailable = true
+}
+if (!unavailable && !category) {
+  return Astro.rewrite("/404")
+}
+
+const region = unavailable ? undefined : await getRegion(countryCode).catch(() => undefined)
+const currencyCode = region?.currency_code ?? storeConfig().currency
+const result = category
+  ? await searchListing({
+      lockedCategory: category.name,
+      query: q.q,
+      brand: q.brand,
+      sort: q.sort,
+      page: q.page,
+      currencyCode,
+    })
+  : undefined
+
+if (unavailable) {
+  markUnavailable(Astro)
+} else {
+  markPublicRender(Astro, {
+    maxAge: result?.failed ? 30 : 900,
+    tags: ["products", "categories", `category-${category!.id}`],
+  })
+}
+
+const path = `/categories/${segments.join("/")}`
+const parents: HttpTypes.StoreProductCategory[] = []
+for (let c = category?.parent_category; c; c = c.parent_category ?? undefined) parents.unshift(c)
+const categoryDisplayName = category ? displayCategoryName(category, locale) : ""
+const crumbs: Crumb[] = [
+  { name: t("shell.home"), path: "/" },
+  { name: t("list.allProducts"), path: "/store" },
+  ...parents.map((p) => ({
+    name: displayCategoryName(p, locale),
+    path: `/categories/${p.handle}`,
+  })),
+  ...(category ? [{ name: categoryDisplayName, path }] : []),
+]
+const title = category ? categoryDisplayName : t("error.unavailableTitle")
+const descriptionUr = category?.metadata?.description_ur
+const intro =
+  (locale === "ur" && typeof descriptionUr === "string" && descriptionUr) ||
+  category?.description ||
+  `${title} — ${storeName()}`
+
+const meta =
+  result && category
+    ? buildListingMeta({
+        path,
+        locale,
+        title,
+        description: clampText(intro, 158),
+        result,
+        filtered: Boolean(q.q || q.brand || q.sort),
+      })
+    : buildPageMeta({ path, locale, title, description: intro, robots: NOINDEX_FOLLOW })
+
+const jsonLd = category && result
+  ? [
+      breadcrumbSchema(crumbs, locale),
+      itemListSchema(
+        title,
+        result.hits.map((h) => ({ name: displayTitle(h, locale), path: `/products/${h.handle}` })),
+        locale
+      ),
+    ]
+  : []
+const children = category?.category_children ?? []
+---
+
+<MainLayout meta={meta} jsonLd={jsonLd}>
+  {
+    unavailable || !result ? (
+      <UnavailableNotice locale={locale} />
+    ) : (
+      <ListingView
+        locale={locale}
+        title={title}
+        description={intro}
+        result={result}
+        currencyCode={currencyCode}
+        basePath={path}
+        query={q.q}
+        brand={q.brand}
+        sort={q.sort}
+      >
+        <div slot="before" class="mb-4">
+          <Breadcrumbs crumbs={crumbs} locale={locale} />
+        </div>
+        {children.length > 0 && (
+          <nav slot="intro" aria-label={t("list.subcategories", { name: title })} class="mb-5">
+            <ul class="flex flex-wrap gap-2">
+              {children.map((child) => (
+                <li>
+                  <a
+                    href={localizedPath(`/categories/${child.handle}`, locale, countryCode)}
+                    class="inline-flex min-h-10 items-center rounded-full border border-grey-20 px-4 text-sm text-grey-80 hover:border-brand-600 hover:text-brand-700"
+                  >
+                    {displayCategoryName(child, locale)}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
+      </ListingView>
+    )
+  }
+</MainLayout>

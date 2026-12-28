@@ -1,0 +1,8 @@
+---
+import PolicyPage from "@components/PolicyPage.astro"
+import { markPublicRender } from "@lib/server/request-context"
+
+markPublicRender(Astro, { maxAge: 86400, tags: ["policies"] })
+---
+
+<PolicyPage page="privacy" />

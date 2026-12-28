@@ -1,0 +1,17 @@
+---
+import MainLayout from "@layouts/MainLayout.astro"
+import { getTranslator } from "@lib/i18n"
+import type { SiteLocale } from "@lib/router/locale"
+import { buildPageMeta, NOINDEX_NOFOLLOW } from "@lib/seo/page-meta"
+import { markPrivateRender } from "@lib/server/request-context"
+import AccountApp from "@modules/account/templates/account-app"
+
+markPrivateRender(Astro)
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const t = getTranslator(locale)
+const meta = buildPageMeta({ path: "/verify-account", locale, title: t("meta.verifyEmail"), description: t("meta.verifyDescription"), robots: NOINDEX_NOFOLLOW })
+---
+
+<MainLayout meta={meta}>
+  <AccountApp client:load view="verify" customer={null} />
+</MainLayout>

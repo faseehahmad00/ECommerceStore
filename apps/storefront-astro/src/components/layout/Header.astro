@@ -1,0 +1,109 @@
+---
+import { getTranslator } from "@lib/i18n"
+import { listStoreCategories } from "@lib/data/store-categories"
+import {
+  alternateLocalePath,
+  LOCALE_BCP47,
+  localizedPath,
+  type SiteLocale,
+} from "@lib/router/locale"
+import { localized, storePhone, storeSettings, telHref, urduEnabled } from "@lib/store-config"
+import CartDropdown from "@modules/layout/components/cart-dropdown"
+import Search from "@modules/layout/components/search"
+import SideMenu from "@modules/layout/components/side-menu"
+import StoreLogo from "@modules/layout/components/store-logo"
+
+interface Props {
+  locale: SiteLocale
+}
+
+const { locale } = Astro.props
+const t = getTranslator(locale)
+const originalPath = Astro.locals.originalPathname ?? Astro.url.pathname
+const otherLocale: SiteLocale = locale === "ur" ? "en" : "ur"
+const alternateHref = urduEnabled() ? alternateLocalePath(originalPath) : null
+const { header, business, urdu } = storeSettings()
+const announcement =
+  localized(header.announcement, urdu.announcement, locale) ||
+  localized(business.tagline, urdu.tagline, locale)
+const phone = storePhone()
+
+// Categories, then the shop's own links from Store Front Assets.
+const navLinks = [
+  ...(await listStoreCategories().catch(() => [])).slice(0, 6).map((category) => ({
+    name: locale === "ur" ? category.nameUr : category.name,
+    href: category.href,
+  })),
+  { name: t("shell.allProducts"), href: "/store" },
+  ...header.links.map((link) => ({ name: link.label, href: link.href })),
+]
+const href = (path: string) => localizedPath(path, locale)
+---
+
+<div class="sticky inset-x-0 top-0 z-50 bg-white">
+  <div class="border-b border-grey-20 bg-brand-50">
+    <div class="content-container flex h-9 items-center justify-between gap-3 text-xs text-brand-800">
+      <p class="truncate" dir="auto">{announcement}</p>
+      <div class="flex shrink-0 items-center gap-3">
+        {alternateHref && (
+          <a
+            href={alternateHref}
+            hreflang={LOCALE_BCP47[otherLocale]}
+            lang={otherLocale}
+            class="lang-switch tap-target font-medium underline-offset-2 hover:text-brand-600 hover:underline"
+            data-testid="language-switch"
+          >
+            {locale === "ur" ? t("shell.switchToEnglish") : t("shell.switchToUrdu")}
+          </a>
+        )}
+        {alternateHref && phone && <span aria-hidden="true" class="text-brand-200">|</span>}
+        {phone && (
+          <a href={telHref(phone)} dir="ltr" class="tap-target font-medium hover:text-brand-600">
+            {phone}
+          </a>
+        )}
+      </div>
+    </div>
+  </div>
+
+  <header class="border-b border-grey-20 bg-white">
+    <nav
+      class="content-container flex h-14 items-center justify-between gap-2 lg:h-16"
+      aria-label={t("shell.menu.title")}
+    >
+      <div class="flex items-center lg:hidden">
+        <SideMenu client:idle navLinks={navLinks} alternateHref={alternateHref} />
+      </div>
+
+      <StoreLogo
+        variant="header"
+        className="h-10 max-w-[10.5rem] sm:h-12 sm:max-w-[15rem] lg:h-14 lg:max-w-[18rem]"
+        priority
+      />
+
+      <div class="hidden flex-1 items-center justify-center gap-5 px-4 lg:flex">
+        <a href={href("/")} class="text-sm text-grey-60 transition-colors hover:text-brand-600" data-testid="nav-home-link">
+          {t("shell.home")}
+        </a>
+        {navLinks.map((item) => (
+          <a href={href(item.href)} class="text-sm text-grey-60 transition-colors hover:text-brand-600">
+            {item.name}
+          </a>
+        ))}
+      </div>
+
+      <div class="flex items-center gap-1 sm:gap-2">
+        <Search client:idle />
+        <a
+          class="hidden min-h-11 items-center px-2 text-sm text-grey-70 hover:text-brand-600 lg:inline-flex"
+          href={href("/account")}
+          rel="nofollow"
+          data-testid="nav-account-link"
+        >
+          {t("shell.account")}
+        </a>
+        <CartDropdown client:idle cart={null} />
+      </div>
+    </nav>
+  </header>
+</div>

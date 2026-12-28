@@ -1,0 +1,23 @@
+---
+import MainLayout from "@layouts/MainLayout.astro"
+import { ensureCartTaxes, retrieveCart } from "@lib/data/cart"
+import { retrieveCustomer } from "@lib/data/customer"
+import { getTranslator } from "@lib/i18n"
+import type { SiteLocale } from "@lib/router/locale"
+import { buildPageMeta, NOINDEX_NOFOLLOW } from "@lib/seo/page-meta"
+import { markPrivateRender } from "@lib/server/request-context"
+import CartApp from "@modules/cart/templates/cart-app"
+
+markPrivateRender(Astro)
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const t = getTranslator(locale)
+const cart = await ensureCartTaxes(undefined, { revalidate: "skip" })
+  .then((taxed) => taxed || retrieveCart())
+  .catch(() => null)
+const customer = await retrieveCustomer().catch(() => null)
+const meta = buildPageMeta({ path: "/cart", locale, title: t("shell.cart"), description: t("shell.cart"), robots: NOINDEX_NOFOLLOW })
+---
+
+<MainLayout meta={meta}>
+  <CartApp client:load cart={cart} customer={customer} />
+</MainLayout>

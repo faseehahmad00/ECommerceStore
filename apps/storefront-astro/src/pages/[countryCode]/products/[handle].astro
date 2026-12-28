@@ -1,0 +1,293 @@
+---
+import Breadcrumbs from "@components/Breadcrumbs.astro"
+import MainLayout from "@layouts/MainLayout.astro"
+import { listProducts } from "@lib/data/products"
+import { getRegion } from "@lib/data/regions"
+import { listProductReviews } from "@lib/data/reviews"
+import { getTranslator } from "@lib/i18n"
+import { defaultCountry, type SiteLocale } from "@lib/router/locale"
+import { brandHref } from "@lib/seo/brand"
+import { buildPageMeta, clampText, pageUrl } from "@lib/seo/page-meta"
+import { breadcrumbSchema, type Crumb } from "@lib/seo/site-schema"
+import { markPrivateRender, markPublicRender } from "@lib/server/request-context"
+import { storeName } from "@lib/store-config"
+import { getProductBrand, optionLabels } from "@lib/util/catalog"
+import { SHARE_CARD, shareImageUrl } from "@lib/util/image-url"
+import { isVariantInStock } from "@lib/util/inventory"
+import { trimMetaDescription } from "@lib/util/product-description"
+import { renderProductMarkdown } from "@lib/util/product-markdown"
+import {
+  buildProductStructuredData,
+  getPricedVariants,
+} from "@lib/util/product-structured-data"
+import { getBaseURL } from "@lib/util/env"
+import { brandLang, displayBrand } from "@lib/util/localized-names"
+import { hasUrduTranslation, isUrduReviewed, localizeProduct } from "@lib/util/translation-status"
+import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import VariantImageGallery from "@modules/products/components/image-gallery/variant-image-gallery"
+import ProductActions from "@modules/products/components/product-actions"
+import ProductDetails from "@modules/products/components/product-details"
+import RelatedProducts, { loadRelatedProducts } from "@modules/products/components/related-products"
+import ProductReviews from "@modules/reviews/components/product-reviews"
+import ReviewForm from "@modules/reviews/components/review-form"
+import type { HttpTypes } from "@medusajs/types"
+
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const t = getTranslator(locale)
+const { countryCode = defaultCountry() } = Astro.params
+let handle = Astro.params.handle ?? ""
+
+// Markdown variant for AI agents: `<url>.md` or `Accept: text/markdown`.
+const markdownUrl = handle.endsWith(".md")
+const wantsMarkdown =
+  markdownUrl || (Astro.request.headers.get("accept") ?? "").includes("text/markdown")
+if (markdownUrl) handle = handle.slice(0, -3)
+
+const region = await getRegion(countryCode).catch(() => undefined)
+const listed = region
+  ? await listProducts({ countryCode, queryParams: { handle } }).catch(() => ({
+      unavailable: true as const,
+      response: { products: [] as HttpTypes.StoreProduct[], count: 0 },
+    }))
+  : { unavailable: true as const, response: { products: [] as HttpTypes.StoreProduct[], count: 0 } }
+
+const listedProduct = listed.response.products[0]
+const product = listedProduct ? localizeProduct(listedProduct, locale) : listedProduct
+const unavailable = Boolean(listed.unavailable) || !region
+const missing =
+  !unavailable && (!product || (product.status && product.status !== "published"))
+
+if (wantsMarkdown) {
+  const headers = {
+    "Content-Type": "text/markdown; charset=utf-8",
+    // Only the `.md` URL may be shared-cached. The same HTML URL answered by
+    // `Accept` must stay private: Cloudflare ignores `Vary: Accept` and would
+    // otherwise serve Markdown to shoppers.
+    "Cache-Control": markdownUrl
+      ? "public, max-age=0, s-maxage=600, stale-while-revalidate=3600"
+      : "private, no-store",
+    Vary: "Accept",
+    "X-Robots-Tag": "noindex, nofollow",
+  }
+  if (!product || !region) {
+    return new Response("# Product not found\n", { status: unavailable ? 503 : 404, headers })
+  }
+  return new Response(
+    renderProductMarkdown({ product, region, origin: getBaseURL(), countryCode }),
+    { headers }
+  )
+}
+
+if (missing) {
+  return Astro.rewrite("/404")
+}
+
+if (unavailable) {
+  // Backend hiccup: a soft "try again" page, never cached and never a 404.
+  markPrivateRender(Astro)
+  Astro.response.status = 503
+  Astro.response.headers.set("Retry-After", "30")
+} else {
+  markPublicRender(Astro, {
+    maxAge: 3600,
+    swr: 86400,
+    tags: ["products", `product-${product!.id}`, `reviews-${product!.id}`],
+  })
+  Astro.response.headers.set("Vary", "Accept")
+}
+
+const path = `/products/${handle}`
+const brand = product ? getProductBrand(product) : null
+// Visible label only; links keep the English brand slug.
+const brandLabel = brand ? displayBrand(brand, locale, product) : null
+const urReviewed = product ? isUrduReviewed(product) : false
+// Say a translation is being checked only when one exists; with no Urdu text at
+// all, the English fallback is shown without a notice.
+const urPendingReview = locale === "ur" && !urReviewed && product ? hasUrduTranslation(product) : false
+const indexableLocales: SiteLocale[] = urReviewed ? ["en", "ur"] : ["en"]
+
+const [related, reviews] = product && region
+  ? await Promise.all([
+      loadRelatedProducts({ product, countryCode, region }).catch(() => []),
+      listProductReviews(product.id),
+    ])
+  : [[], { reviews: [], count: 0, average: null }]
+
+let meta
+let jsonLd: unknown[] = []
+let crumbs: Crumb[] = []
+
+if (product && region) {
+  const choices = optionLabels(product).slice(0, 3).join(", ")
+  const title = brandLabel ? `${product.title} · ${brandLabel}` : product.title
+  const fallback = [title, choices, storeName()].filter(Boolean).join(" — ")
+  const shareImage = shareImageUrl(product.thumbnail || product.images?.[0]?.url)
+  const description = clampText(trimMetaDescription(product.description, fallback), 158)
+  meta = buildPageMeta({
+    path,
+    locale,
+    title: clampText(title, 60),
+    description,
+    indexableLocales,
+    type: "product",
+    images: shareImage
+      ? [{ url: shareImage, ...SHARE_CARD, alt: product.title, type: "image/jpeg" }]
+      : undefined,
+  })
+
+  crumbs = [
+    { name: t("shell.home"), path: "/" },
+    { name: t("list.allProducts"), path: "/store" },
+    ...(brand ? [{ name: brandLabel ?? brand, path: brandHref(brand) }] : []),
+    { name: product.title, path },
+  ]
+
+  const structured = buildProductStructuredData({
+    product,
+    region,
+    countryCode,
+    productUrl: pageUrl(path, locale),
+  }) as { "@context": string; "@graph": Record<string, unknown>[] }
+  // Our own breadcrumb (localized) replaces the helper's.
+  const graph = structured["@graph"].filter((node) => node["@type"] !== "BreadcrumbList")
+  if (reviews.count > 0 && reviews.average != null) {
+    graph[0] = {
+      ...graph[0],
+      aggregateRating: {
+        "@type": "AggregateRating",
+        ratingValue: reviews.average.toFixed(1),
+        reviewCount: reviews.count,
+        bestRating: 5,
+        worstRating: 1,
+      },
+      review: reviews.reviews.slice(0, 5).map((r) => ({
+        "@type": "Review",
+        reviewRating: { "@type": "Rating", ratingValue: r.rating, bestRating: 5 },
+        author: { "@type": "Person", name: r.author_name },
+        datePublished: r.created_at.slice(0, 10),
+        reviewBody: r.content,
+        ...(r.title ? { name: r.title } : {}),
+      })),
+    }
+  }
+  if (locale === "ur") graph[0] = { ...graph[0], inLanguage: "ur-PK" }
+  jsonLd = [
+    { "@context": "https://schema.org", "@graph": graph },
+    breadcrumbSchema(crumbs, locale),
+  ]
+} else {
+  meta = buildPageMeta({
+    path,
+    locale,
+    title: t("product.unavailable.title"),
+    description: t("product.unavailable.body"),
+    robots: { index: false, follow: true },
+  })
+}
+
+// Open Graph product tags (price + availability) for link previews.
+const priced = product ? getPricedVariants(product) : []
+const cheapest = priced.reduce<HttpTypes.StoreProductVariant | undefined>(
+  (min, v) =>
+    !min || v.calculated_price!.calculated_amount! < min.calculated_price!.calculated_amount!
+      ? v
+      : min,
+  undefined
+)
+const ogAmount = cheapest?.calculated_price?.calculated_amount?.toFixed(2)
+const ogCurrency = region?.currency_code.toUpperCase()
+const inStock = priced.some(isVariantInStock)
+---
+
+<MainLayout meta={meta} jsonLd={jsonLd} whatsappProduct={product?.title}>
+  <Fragment slot="head">
+    {
+      product && (
+        <>
+          {ogAmount && <meta property="product:price:amount" content={ogAmount} />}
+          {ogAmount && <meta property="product:price:currency" content={ogCurrency} />}
+          <meta property="product:availability" content={inStock ? "in stock" : "out of stock"} />
+          <link rel="alternate" type="text/markdown" href={`${Astro.url.pathname}.md`} />
+        </>
+      )
+    }
+  </Fragment>
+  {
+    !product || !region ? (
+      <div class="content-container py-16" data-testid="product-unavailable">
+        <h1 class="mb-3 text-2xl font-semibold text-grey-90">{t("product.unavailable.title")}</h1>
+        <p class="max-w-xl text-grey-60">{t("product.unavailable.body")}</p>
+        <a href={Astro.url.pathname} class="mt-6 inline-flex min-h-11 items-center rounded-md bg-brand-700 px-4 text-sm font-semibold text-white">
+          {t("list.retry")}
+        </a>
+      </div>
+    ) : (
+      <>
+        <div class="content-container pt-4 sm:pt-6">
+          <Breadcrumbs crumbs={crumbs} locale={locale} />
+        </div>
+        <div
+          class="content-container relative flex flex-col gap-6 py-5 lg:grid lg:grid-cols-2 lg:gap-12 lg:py-10"
+          data-testid="product-container"
+        >
+          <div class="w-full min-w-0">
+            <VariantImageGallery client:idle product={product} />
+          </div>
+          <div class="flex w-full min-w-0 flex-col gap-6 lg:sticky lg:top-28 lg:self-start">
+            <div id="product-info" class="flex flex-col gap-y-2">
+              {
+                brand && (
+                  <LocalizedClientLink
+                    href={brandHref(brand)}
+                    className="text-sm font-semibold uppercase tracking-wide text-brand-600 hover:text-brand-700"
+                    lang={brandLang(locale, product)}
+                  >
+                    {brandLabel}
+                  </LocalizedClientLink>
+                )
+              }
+              <h1
+                class="text-2xl font-semibold leading-snug text-grey-90 sm:text-3xl"
+                data-testid="product-title"
+                lang={locale === "ur" && !urReviewed ? "en" : undefined}
+                dir={locale === "ur" && !urReviewed ? "ltr" : undefined}
+              >
+                {product.title}
+              </h1>
+              {
+                reviews.count > 0 && reviews.average != null && (
+                  <a href="#reviews" class="inline-flex items-center gap-1 text-sm text-grey-60 hover:text-brand-700">
+                    <span class="tracking-tight text-amber-500" aria-hidden="true">
+                      {"★".repeat(Math.round(reviews.average))}
+                      <span class="text-grey-20">{"★".repeat(5 - Math.round(reviews.average))}</span>
+                    </span>
+                    <span class="ms-1">
+                      {t("reviews.average", { rating: reviews.average.toFixed(1) })} ·{" "}
+                      {reviews.count === 1 ? t("reviews.one") : t("reviews.count", { count: String(reviews.count) })}
+                    </span>
+                  </a>
+                )
+              }
+            </div>
+            <ProductActions client:load product={product} region={region} />
+            <ProductDetails
+              product={product}
+              locale={locale}
+              englishFallback={locale === "ur" && !urReviewed}
+              translationPending={urPendingReview}
+            />
+          </div>
+        </div>
+        <div class="content-container my-10 sm:my-14">
+          <ProductReviews summary={reviews} locale={locale}>
+            {/* client:idle, not client:visible: the form renders nothing on the server, so there is no element for the visibility observer to watch and it would never load. */}
+            <ReviewForm client:idle productId={product.id} />
+          </ProductReviews>
+        </div>
+        <div class="content-container my-12 sm:my-16" data-testid="related-products-container">
+          <RelatedProducts product={product} products={related} region={region} />
+        </div>
+      </>
+    )
+  }
+</MainLayout>

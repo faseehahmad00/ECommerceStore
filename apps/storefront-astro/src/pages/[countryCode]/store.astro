@@ -1,0 +1,84 @@
+---
+import { defaultCountry } from "@lib/router/locale"
+import { storeConfig, storeName } from "@lib/store-config"
+import { displayTitle } from "@lib/util/translation-status"
+import ListingView from "@components/listing/ListingView.astro"
+import MainLayout from "@layouts/MainLayout.astro"
+import { searchListing } from "@lib/data/listing"
+import { getRegion } from "@lib/data/regions"
+import { getTranslator } from "@lib/i18n"
+import type { SiteLocale } from "@lib/router/locale"
+import { brandHref } from "@lib/seo/brand"
+import { buildListingMeta } from "@lib/seo/listing-meta"
+import { breadcrumbSchema, itemListSchema } from "@lib/seo/site-schema"
+import { readListingQuery } from "@lib/server/listing-query"
+import { markPublicRender } from "@lib/server/request-context"
+
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const t = getTranslator(locale)
+const { countryCode = defaultCountry() } = Astro.params
+const q = readListingQuery(Astro.url)
+
+const region = await getRegion(countryCode).catch(() => undefined)
+const currencyCode = region?.currency_code ?? storeConfig().currency
+const result = await searchListing({
+  query: q.q,
+  brand: q.brand,
+  category: q.category,
+  sort: q.sort,
+  page: q.page,
+  currencyCode,
+})
+markPublicRender(Astro, { maxAge: result.failed ? 30 : 600, tags: ["products", "store"] })
+
+const brandOnly = Boolean(q.brand) && !q.q && !q.category && !q.sort && q.page === 1
+const title =
+  q.brand && brandOnly
+    ? t("list.productsBy", { brand: q.brand })
+    : t("list.allProducts")
+const description =
+  locale === "ur"
+    ? `${storeName()} کی تمام مصنوعات دیکھیں۔`
+    : `Browse all products at ${storeName()}.`
+
+const meta = buildListingMeta({
+  path: "/store",
+  locale,
+  title,
+  description,
+  result,
+  filtered: Boolean(q.q || q.brand || q.category || q.sort),
+  filteredCanonical: brandOnly ? brandHref(q.brand!) : "/store",
+})
+const jsonLd = [
+  breadcrumbSchema(
+    [
+      { name: t("shell.home"), path: "/" },
+      { name: t("list.allProducts"), path: "/store" },
+    ],
+    locale
+  ),
+  itemListSchema(
+    title,
+    result.hits.map((h) => ({ name: displayTitle(h, locale), path: `/products/${h.handle}` })),
+    locale
+  ),
+]
+---
+
+<MainLayout meta={meta} jsonLd={jsonLd}>
+  <ListingView
+    locale={locale}
+    title={title}
+    description={description}
+    result={result}
+    currencyCode={currencyCode}
+    basePath="/store"
+    query={q.q}
+    brand={q.brand}
+    category={q.category}
+    sort={q.sort}
+    showSearch
+    showCategoryFilter
+  />
+</MainLayout>

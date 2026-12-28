@@ -1,0 +1,28 @@
+---
+import BaseLayout from "@layouts/BaseLayout.astro"
+import { getTranslator } from "@lib/i18n"
+import { NOINDEX_NOFOLLOW } from "@lib/seo/page-meta"
+import { localizedPath, parseLocalizedPath } from "@lib/router/locale"
+import { storeName, whatsappHref } from "@lib/store-config"
+
+// Rendered without the data-driven header so it works even when the backend is down.
+const locale = parseLocalizedPath(Astro.locals.originalPathname ?? Astro.url.pathname).locale
+const t = getTranslator(locale)
+const whatsapp = whatsappHref()
+Astro.response.headers.set("Cache-Control", "no-store")
+Astro.response.headers.set("Retry-After", "30")
+---
+
+<BaseLayout meta={{ title: t("error.unavailableTitle"), robots: NOINDEX_NOFOLLOW }} locale={locale} insights={false}>
+  <main class="content-container flex min-h-[70vh] flex-col items-center justify-center gap-5 py-16 text-center">
+    <a href={localizedPath("/", locale)} class="text-xl font-semibold text-brand-800" dir="auto">{storeName()}</a>
+    <h1 class="text-2xl font-semibold text-grey-90">{t("error.unavailableTitle")}</h1>
+    <p class="max-w-md text-base leading-7 text-grey-60">{t("error.unavailableBody")}</p>
+    <div class="flex flex-wrap justify-center gap-3">
+      <a href="" class="contrast-btn inline-flex min-h-11 items-center">{t("error.retry")}</a>
+      {whatsapp && (
+        <a href={whatsapp} rel="noopener" class="contrast-btn-outline inline-flex min-h-11 items-center">{t("shell.whatsapp")}</a>
+      )}
+    </div>
+  </main>
+</BaseLayout>

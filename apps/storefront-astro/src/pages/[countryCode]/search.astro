@@ -1,0 +1,47 @@
+---
+import { defaultCountry } from "@lib/router/locale"
+import { storeConfig, storeName } from "@lib/store-config"
+import ListingView from "@components/listing/ListingView.astro"
+import MainLayout from "@layouts/MainLayout.astro"
+import { searchListing, type ListingResult } from "@lib/data/listing"
+import { getRegion } from "@lib/data/regions"
+import { getTranslator } from "@lib/i18n"
+import type { SiteLocale } from "@lib/router/locale"
+import { buildPageMeta, NOINDEX_FOLLOW } from "@lib/seo/page-meta"
+import { readListingQuery } from "@lib/server/listing-query"
+import { markPublicRender } from "@lib/server/request-context"
+
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const t = getTranslator(locale)
+const { countryCode = defaultCountry() } = Astro.params
+const q = readListingQuery(Astro.url)
+const region = await getRegion(countryCode).catch(() => undefined)
+const currencyCode = region?.currency_code ?? storeConfig().currency
+
+const empty: ListingResult = { hits: [], total: 0, page: 1, totalPages: 1, facets: { brand: [], category: [] }, failed: false }
+const result = q.q
+  ? await searchListing({ query: q.q, brand: q.brand, category: q.category, sort: q.sort, page: q.page, currencyCode })
+  : empty
+markPublicRender(Astro, { maxAge: result.failed ? 30 : 300, tags: ["products", "search"] })
+
+const title = q.q ? t("list.resultsFor", { query: q.q }) : t("list.searchTitle")
+// Search result pages are never indexed; the canonical is the store.
+const meta = buildPageMeta({ path: "/search", locale, title, description: `${title} — ${storeName()}`, robots: NOINDEX_FOLLOW, canonicalPath: "/store" })
+---
+
+<MainLayout meta={meta}>
+  <ListingView
+    locale={locale}
+    title={title}
+    description={q.q ? null : t("list.searchEmpty")}
+    result={result}
+    currencyCode={currencyCode}
+    basePath="/search"
+    query={q.q}
+    brand={q.brand}
+    category={q.category}
+    sort={q.sort}
+    showSearch
+    showCategoryFilter
+  />
+</MainLayout>

@@ -1,0 +1,39 @@
+---
+import CheckoutLayout from "@layouts/CheckoutLayout.astro"
+import { ensureCartTaxes, retrieveCart } from "@lib/data/cart"
+import { retrieveCustomer } from "@lib/data/customer"
+import { listCheckoutCities } from "@lib/data/postex-cities"
+import { listRegions } from "@lib/data/regions"
+import { getTranslator } from "@lib/i18n"
+import { defaultCountry, localizedPath, type SiteLocale } from "@lib/router/locale"
+import { buildPageMeta, NOINDEX_NOFOLLOW } from "@lib/seo/page-meta"
+import { markPrivateRender } from "@lib/server/request-context"
+import CheckoutApp from "@modules/checkout/templates/checkout-app"
+
+markPrivateRender(Astro)
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const { countryCode = defaultCountry() } = Astro.params
+const cart = await ensureCartTaxes(undefined, { revalidate: "skip" })
+  .then((taxed) => taxed || retrieveCart())
+  .catch(() => null)
+if (!cart || !cart.items?.length) {
+  return Astro.redirect(localizedPath("/cart", locale, countryCode), 303)
+}
+const [customer, cities, regions] = await Promise.all([
+  retrieveCustomer().catch(() => null),
+  listCheckoutCities(),
+  listRegions().catch(() => []),
+])
+// A cart is priced for one region, so only that region's countries are offered.
+const countries = (regions.find((region) => region.id === cart.region_id)?.countries ?? [])
+  .flatMap(({ iso_2, display_name, name }) =>
+    iso_2 ? [{ code: iso_2, name: display_name || name || iso_2.toUpperCase() }] : []
+  )
+  .sort((a, b) => a.name.localeCompare(b.name))
+const t = getTranslator(locale)
+const meta = buildPageMeta({ path: "/checkout", locale, title: t("checkout.title"), description: t("checkout.title"), robots: NOINDEX_NOFOLLOW })
+---
+
+<CheckoutLayout meta={meta}>
+  <CheckoutApp client:load cart={cart} customer={customer} cities={cities} countries={countries} />
+</CheckoutLayout>

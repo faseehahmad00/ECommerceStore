@@ -1,0 +1,48 @@
+---
+import Breadcrumbs from "@components/Breadcrumbs.astro"
+import MainLayout from "@layouts/MainLayout.astro"
+import { getTranslator } from "@lib/i18n"
+import { localizedPath, type SiteLocale } from "@lib/router/locale"
+import { buildPageMeta, clampText } from "@lib/seo/page-meta"
+import { breadcrumbSchema, ORG_ID } from "@lib/seo/site-schema"
+import { markPublicRender } from "@lib/server/request-context"
+import { localized, storeName, storeSettings } from "@lib/store-config"
+import { PolicyMarkdown } from "@modules/policies/components/policy-markdown"
+
+markPublicRender(Astro, { maxAge: 86400, tags: ["pages"] })
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const t = getTranslator(locale)
+const { pages, urdu } = storeSettings()
+const translated = Boolean(urdu.about_md)
+const title = (locale === "en" && pages.about_title) || t("page.about")
+const source = localized(pages.about_md, urdu.about_md, locale)
+const meta = buildPageMeta({
+  path: "/about",
+  locale,
+  title,
+  description: clampText(`${storeName()}. ${source.replace(/[#*_`>[\]]/g, "")}`, 158),
+  indexableLocales: translated ? ["en", "ur"] : ["en"],
+})
+const crumbs = [{ name: t("shell.home"), path: "/" }, { name: title, path: "/about" }]
+const jsonLd = [
+  { "@context": "https://schema.org", "@type": "AboutPage", name: title, about: { "@id": ORG_ID() } },
+  breadcrumbSchema(crumbs, locale),
+]
+---
+
+<MainLayout meta={meta} jsonLd={jsonLd}>
+  <div class="content-container max-w-3xl py-6 sm:py-10">
+    <Breadcrumbs crumbs={crumbs} locale={locale} />
+    <h1 class="mb-6 mt-4 text-2xl font-semibold text-grey-90 sm:text-3xl">{title}</h1>
+    {pages.about_image && (
+      <img src={pages.about_image} alt="" decoding="async" class="mb-8 max-h-96 w-full rounded-2xl object-cover" />
+    )}
+    <div class="text-sm leading-7 text-grey-70 sm:text-base" dir="auto">
+      <PolicyMarkdown source={source} />
+    </div>
+    <div class="mt-8 flex flex-wrap gap-3">
+      <a href={localizedPath("/store", locale)} class="contrast-btn inline-flex min-h-11 items-center">{t("shell.allProducts")}</a>
+      <a href={localizedPath("/contact", locale)} class="contrast-btn-outline inline-flex min-h-11 items-center">{t("home.contact")}</a>
+    </div>
+  </div>
+</MainLayout>

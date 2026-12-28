@@ -1,0 +1,273 @@
+@import "tailwindcss/base";
+@import "tailwindcss/components";
+@import "tailwindcss/utilities";
+
+/* A system font sized to match Source Sans 3 while the web font loads, so text
+   does not reflow (layout shift) when it swaps in. Metrics come from the
+   Source Sans 3 and Arial font files: size 89.84%, ascent 1024/1000 and
+   descent 400/1000 of the adjusted size. */
+@font-face {
+  font-family: "Source Sans 3 Fallback";
+  src: local("Arial"), local("ArialMT"), local("Roboto"), local("Helvetica Neue");
+  size-adjust: 89.84%;
+  ascent-override: 113.98%;
+  descent-override: 44.52%;
+  line-gap-override: 0%;
+}
+
+:root {
+  /* The site is designed light-only. Declaring it stops browsers and phones with
+     forced or automatic dark mode from inverting pages (the "black 404" bug). */
+  color-scheme: light only;
+  --font-sans: "Source Sans 3 Variable";
+  --font-urdu: "Mehr Nastaliq Web";
+  --brand: rgb(var(--brand-600));
+  --brand-hover: rgb(var(--brand-700));
+  --brand-soft: rgb(var(--brand-50));
+  --fg-interactive: rgb(var(--brand-600));
+  --bg-interactive: rgb(var(--brand-600));
+  --border-interactive: rgb(var(--brand-600));
+  --fg-interactive-hover: rgb(var(--brand-700));
+  --bg-interactive-hover: rgb(var(--brand-700));
+}
+
+@keyframes nav-progress {
+  0% {
+    transform: translateX(-40%);
+    width: 30%;
+  }
+  50% {
+    transform: translateX(40%);
+    width: 55%;
+  }
+  100% {
+    transform: translateX(140%);
+    width: 30%;
+  }
+}
+
+.nav-progress-bar {
+  width: 40%;
+  animation: nav-progress 1.2s ease-in-out infinite;
+}
+
+@layer utilities {
+  /* Grows a small link's touch area to about 44px tall without moving layout. */
+  .tap-target {
+    position: relative;
+  }
+
+  .tap-target::after {
+    content: "";
+    position: absolute;
+    inset: -12px -4px;
+  }
+
+  /* Chrome, Safari and Opera */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none; /* IE and Edge */
+    scrollbar-width: none; /* Firefox */
+  }
+
+  /* Floating labels for text fields only. Radio and checkbox labels (sizes
+     options, payment methods, rating stars) must keep their normal size. */
+  input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):focus ~ label,
+  input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):not(:placeholder-shown) ~ label {
+    @apply -translate-y-2 text-xsmall-regular;
+  }
+
+  input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):focus ~ label {
+    @apply left-0;
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  textarea:-webkit-autofill:hover,
+  textarea:-webkit-autofill:focus,
+  select:-webkit-autofill,
+  select:-webkit-autofill:hover,
+  select:-webkit-autofill:focus {
+    border: 1px solid #212121;
+    -webkit-text-fill-color: #212121;
+    -webkit-box-shadow: 0 0 0px 1000px #fff inset;
+    transition: background-color 5000s ease-in-out 0s;
+  }
+
+  input[type="search"]::-webkit-search-decoration,
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-results-button,
+  input[type="search"]::-webkit-search-results-decoration {
+    -webkit-appearance: none;
+  }
+}
+
+@layer base {
+  html {
+    background-color: #ffffff;
+    -webkit-text-size-adjust: 100%;
+    scroll-padding-top: 7rem;
+  }
+
+  body {
+    background-color: #ffffff;
+    color: #111827;
+    /* Safety net: no page may scroll sideways on a phone. */
+    overflow-x: clip;
+  }
+
+  img,
+  svg,
+  video {
+    max-width: 100%;
+  }
+
+  /* Urdu: Nastaliq needs taller lines than Latin, but Mehr Nastaliq Web is much
+     shorter than other Nastaliq fonts, so 1.8 is enough without marks touching.
+     Latin letters and digits inside Urdu text fall through to the site's Latin
+     font, because the Urdu font only covers Arabic script. */
+  :lang(ur) {
+    font-family: var(--font-urdu), var(--font-sans), "Jameel Noori Nastaleeq",
+      "Urdu Typesetting", "Noto Naskh Arabic", sans-serif;
+    line-height: 1.8;
+    word-spacing: 0.05em;
+    font-feature-settings: normal;
+  }
+
+  /* The one-word "اردو" switch on English pages uses the system's Arabic-script
+     font, so English pages never download the 56 KB Nastaliq font or shift
+     the layout when it swaps in. */
+  .lang-switch:lang(ur) {
+    font-family: system-ui, "Segoe UI", "Noto Naskh Arabic", "Geeza Pro", sans-serif;
+    line-height: inherit;
+    word-spacing: normal;
+  }
+
+  /* Only the 400 weight is loaded (about 56 KB, fetched only when Urdu text is
+     on the page); synthetic bold Nastaliq looks smeared, so headings use size. */
+  :lang(ur) :is(h1, h2, h3, h4, b, strong, .font-semibold, .font-bold, .font-medium) {
+    font-weight: 400;
+    font-synthesis: none;
+  }
+
+  :lang(ur) :is(h1, h2, h3, h4) {
+    line-height: 1.5;
+  }
+
+  /* Letter-spacing breaks the joins between Arabic-script letters, so Urdu
+     labels (brand names on cards) drop the Latin tracking utilities. */
+  :is(.tracking-tight, .tracking-wide, .tracking-wider, .tracking-widest):lang(ur) {
+    letter-spacing: normal;
+  }
+
+  /* Latin product names and numbers inside Urdu pages keep the Latin face. */
+  :lang(ur) :lang(en),
+  :lang(ur) [dir="ltr"],
+  :lang(ur) input,
+  :lang(ur) .font-sans {
+    font-family: var(--font-sans), system-ui, sans-serif;
+    line-height: 1.5;
+  }
+
+  /* Typed product names stay Latin, but an Urdu placeholder uses Nastaliq
+     (Latin letters in it fall through to the site's Latin font). */
+  :lang(ur) input::placeholder,
+  :lang(ur) textarea::placeholder {
+    font-family: var(--font-urdu), var(--font-sans), "Jameel Noori Nastaleeq",
+      "Urdu Typesetting", "Noto Naskh Arabic", sans-serif;
+  }
+
+  [dir="rtl"] .rtl-flip {
+    transform: scaleX(-1);
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--brand-600));
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .content-container {
+    @apply max-w-[1440px] w-full mx-auto px-4 sm:px-6;
+  }
+
+  .contrast-btn {
+    @apply px-4 py-2 border border-brand-600 rounded-full bg-brand-600 text-white hover:bg-brand-700 hover:border-brand-700 transition-colors duration-200 ease-in;
+  }
+
+  .contrast-btn-outline {
+    @apply px-4 py-2 border border-brand-600 rounded-full text-brand-700 hover:bg-brand-50 transition-colors duration-200 ease-in;
+  }
+
+  .text-xsmall-regular {
+    @apply text-[10px] leading-4 font-normal;
+  }
+
+  .text-small-regular {
+    @apply text-xs leading-5 font-normal;
+  }
+
+  .text-small-semi {
+    @apply text-xs leading-5 font-semibold;
+  }
+
+  .text-base-regular {
+    @apply text-sm leading-6 font-normal;
+  }
+
+  .text-base-semi {
+    @apply text-sm leading-6 font-semibold;
+  }
+
+  .text-large-regular {
+    @apply text-base leading-6 font-normal;
+  }
+
+  .text-large-semi {
+    @apply text-base leading-6 font-semibold;
+  }
+
+  .text-xl-regular {
+    @apply text-2xl leading-[36px] font-normal;
+  }
+
+  .text-xl-semi {
+    @apply text-2xl leading-[36px] font-semibold;
+  }
+
+  .text-2xl-regular {
+    @apply text-[30px] leading-[48px] font-normal;
+  }
+
+  .text-2xl-semi {
+    @apply text-[30px] leading-[48px] font-semibold;
+  }
+
+  .text-3xl-regular {
+    @apply text-[32px] leading-[44px] font-normal;
+  }
+
+  .text-3xl-semi {
+    @apply text-[32px] leading-[44px] font-semibold;
+  }
+}

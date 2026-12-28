@@ -1,0 +1,93 @@
+---
+import { defaultCountry } from "@lib/router/locale"
+import { storeConfig } from "@lib/store-config"
+import { displayTitle } from "@lib/util/translation-status"
+import Breadcrumbs from "@components/Breadcrumbs.astro"
+import ListingView from "@components/listing/ListingView.astro"
+import UnavailableNotice from "@components/UnavailableNotice.astro"
+import MainLayout from "@layouts/MainLayout.astro"
+import { listBrandsOrThrow, type StoreBrand } from "@lib/data/brands"
+import { searchListing } from "@lib/data/listing"
+import { getRegion } from "@lib/data/regions"
+import { getTranslator } from "@lib/i18n"
+import { localizedPath, type SiteLocale } from "@lib/router/locale"
+import { brandHref, brandPageCopy, resolveBrandName, slugifyBrand } from "@lib/seo/brand"
+import { buildListingMeta } from "@lib/seo/listing-meta"
+import { buildPageMeta, NOINDEX_FOLLOW } from "@lib/seo/page-meta"
+import { breadcrumbSchema, itemListSchema } from "@lib/seo/site-schema"
+import { readListingQuery } from "@lib/server/listing-query"
+import { markPublicRender, markUnavailable } from "@lib/server/request-context"
+
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const t = getTranslator(locale)
+const { countryCode = defaultCountry(), handle = "" } = Astro.params
+const q = readListingQuery(Astro.url)
+
+let brands: StoreBrand[] | null = null
+try {
+  brands = await listBrandsOrThrow()
+} catch {
+  brands = null
+}
+const brand = brands ? resolveBrandName(handle, brands) : null
+if (brands && !brand) {
+  return Astro.rewrite("/404")
+}
+// Old or differently-cased slugs go to the one canonical URL.
+if (brand && slugifyBrand(brand) !== handle) {
+  return Astro.redirect(localizedPath(brandHref(brand), locale, countryCode) + Astro.url.search, 301)
+}
+
+const region = brand ? await getRegion(countryCode).catch(() => undefined) : undefined
+const currencyCode = region?.currency_code ?? storeConfig().currency
+const result = brand
+  ? await searchListing({ brand, query: q.q, sort: q.sort, page: q.page, currencyCode })
+  : undefined
+if (!brand) markUnavailable(Astro)
+else markPublicRender(Astro, { maxAge: result?.failed ? 30 : 1800, tags: ["products", "brands"] })
+
+const path = brand ? brandHref(brand) : `/brands/${handle}`
+const copy = brand ? brandPageCopy(brand) : null
+const title = copy ? (locale === "ur" ? copy.titleUr : copy.title) : t("error.unavailableTitle")
+const description = copy ? (locale === "ur" ? copy.descriptionUr : copy.description) : ""
+const crumbs = [
+  { name: t("shell.home"), path: "/" },
+  { name: t("shell.brands"), path: "/brands" },
+  { name: brand ?? handle, path },
+]
+const meta =
+  brand && result
+    ? buildListingMeta({ path, locale, title, description, result, filtered: Boolean(q.q || q.sort) })
+    : buildPageMeta({ path, locale, title, description, robots: NOINDEX_FOLLOW })
+const jsonLd =
+  brand && result
+    ? [
+        breadcrumbSchema(crumbs, locale),
+        itemListSchema(title, result.hits.map((h) => ({ name: displayTitle(h, locale), path: `/products/${h.handle}` })), locale),
+      ]
+    : []
+---
+
+<MainLayout meta={meta} jsonLd={jsonLd}>
+  {
+    !brand || !result ? (
+      <UnavailableNotice locale={locale} />
+    ) : (
+      <ListingView
+        locale={locale}
+        title={title}
+        description={description}
+        result={result}
+        currencyCode={currencyCode}
+        basePath={path}
+        query={q.q}
+        sort={q.sort}
+        showBrandFilter={false}
+      >
+        <div slot="before" class="mb-4">
+          <Breadcrumbs crumbs={crumbs} locale={locale} />
+        </div>
+      </ListingView>
+    )
+  }
+</MainLayout>

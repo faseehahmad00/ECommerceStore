@@ -1,0 +1,16 @@
+{
+  "name": "store-uptime",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": {
+    "SHOP_URL": "https://shop.example.com",
+    "BACKEND_URL": "https://admin.shop.example.com"
+  },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": true },
+    "issues": { "enabled": true }
+  }
+}

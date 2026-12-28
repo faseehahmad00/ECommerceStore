@@ -1,0 +1,39 @@
+---
+import MainLayout from "@layouts/MainLayout.astro"
+import { acceptTransferRequest } from "@lib/data/orders"
+import { getTranslator } from "@lib/i18n"
+import type { SiteLocale } from "@lib/router/locale"
+import { buildPageMeta, NOINDEX_NOFOLLOW } from "@lib/seo/page-meta"
+import { markPrivateRender } from "@lib/server/request-context"
+import TransferImage from "@modules/order/components/transfer-image"
+
+markPrivateRender(Astro)
+Astro.response.headers.set("Referrer-Policy", "no-referrer")
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const { id = "", token = "" } = Astro.params
+const { success, error } = await acceptTransferRequest(id, token)
+const t = getTranslator(locale)
+const done = t("transferPage.transferred")
+const doneBody = t("transferPage.transferredBody", { id })
+const meta = buildPageMeta({ path: `/order/${id}/transfer`, locale, title: done, description: done, robots: NOINDEX_NOFOLLOW })
+---
+
+<MainLayout meta={meta}>
+  <div class="mx-auto mb-20 mt-10 flex w-full max-w-xl flex-col items-start gap-y-4 px-4">
+    <TransferImage />
+    {
+      success ? (
+        <div class="flex flex-col gap-y-3">
+          <h1 class="text-xl font-semibold text-grey-90">{done}</h1>
+          <p class="text-grey-70">{doneBody}</p>
+        </div>
+      ) : (
+        <div class="flex flex-col gap-y-3">
+          <h1 class="text-xl font-semibold text-grey-90">{t("transferPage.errorTitle")}</h1>
+          <p class="text-grey-70">{t("transferPage.errorBody")}</p>
+          {error && <p class="text-rose-700">{t("transferPage.errorMessage", { error })}</p>}
+        </div>
+      )
+    }
+  </div>
+</MainLayout>

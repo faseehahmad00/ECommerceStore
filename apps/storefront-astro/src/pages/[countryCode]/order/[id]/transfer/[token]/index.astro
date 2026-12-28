@@ -1,0 +1,31 @@
+---
+import MainLayout from "@layouts/MainLayout.astro"
+import { getTranslator } from "@lib/i18n"
+import type { SiteLocale } from "@lib/router/locale"
+import { buildPageMeta, NOINDEX_NOFOLLOW } from "@lib/seo/page-meta"
+import { markPrivateRender } from "@lib/server/request-context"
+import TransferActions from "@modules/order/components/transfer-actions"
+import TransferImage from "@modules/order/components/transfer-image"
+
+markPrivateRender(Astro)
+Astro.response.headers.set("Referrer-Policy", "no-referrer")
+const locale = (Astro.locals.locale as SiteLocale | undefined) ?? "en"
+const { id = "", token = "" } = Astro.params
+const t = getTranslator(locale)
+const meta = buildPageMeta({ path: `/order/${id}/transfer`, locale, title: t("transferPage.metaTitle"), description: t("transferPage.metaDescription"), robots: NOINDEX_NOFOLLOW })
+---
+
+<MainLayout meta={meta}>
+  <div class="mx-auto mb-20 mt-10 flex w-full max-w-xl flex-col items-start gap-y-4 px-4">
+    <TransferImage />
+    <div class="flex flex-col gap-y-5 text-grey-70">
+      <h1 class="text-xl font-semibold text-grey-90">{t("transferPage.title", { id })}</h1>
+      <p>{t("transferPage.body", { id })}</p>
+      <hr class="border-grey-20" />
+      <p>{t("transferPage.accept")}</p>
+      <p>{t("transferPage.ignore")}</p>
+      <hr class="border-grey-20" />
+      <TransferActions client:load id={id} token={token} />
+    </div>
+  </div>
+</MainLayout>

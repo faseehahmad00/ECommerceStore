@@ -1,0 +1,47 @@
+{
+  "extends": "astro/tsconfigs/strict",
+  "include": [
+    ".astro/types.d.ts",
+    "src/**/*",
+    "integrations/**/*",
+    "scripts/**/*"
+  ],
+  "exclude": [
+    "dist",
+    "node_modules"
+  ],
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
+    "baseUrl": "./src",
+    "allowJs": true,
+    "paths": {
+      "@lib/*": [
+        "lib/*"
+      ],
+      "@modules/*": [
+        "modules/*"
+      ],
+      "@components/*": [
+        "components/*"
+      ],
+      "@layouts/*": [
+        "layouts/*"
+      ],
+      "react": [
+        "../node_modules/@types/react"
+      ],
+      "react/*": [
+        "../node_modules/@types/react/*"
+      ],
+      "react-dom": [
+        "../node_modules/@types/react-dom"
+      ],
+      "react-dom/*": [
+        "../node_modules/@types/react-dom/*"
+      ]
+    },
+    "verbatimModuleSyntax": false,
+    "isolatedModules": true
+  }
+}
